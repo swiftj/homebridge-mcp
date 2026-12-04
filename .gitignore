@@ -7,7 +7,6 @@ dist/
 
 # Test / coverage artifacts
 *.test
-# Root-level coverage output only: internal/mcpserver/coverage.go is source.
 /coverage.*
 *.out
 
@@ -16,5 +15,6 @@ dist/
 .idea/
 .vscode/
 
-# Agent worktrees
+# Agent worktrees and machine-local settings
 .claude/worktrees/
+.claude/settings.local.json

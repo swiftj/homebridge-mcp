@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Greenfield: there is no Go code, `go.mod`, or Makefile yet. Everything below is the agreed goal and its constraints, not a description of existing code. Update this file as real structure and commands appear.
 
-The directory was seeded from another project (`golk` / `lk-mcp`, a LegendKeeper MCP server); the git history was re-initialised and no remote is configured yet. The leftover `.golangci.yml` and `.gitignore` are reusable, but `.golangci.yml` still excludes `lk/internal/gen`, a path that does not exist in this project.
+The directory was seeded from another project (`golk` / `lk-mcp`, a LegendKeeper MCP server); the git history was re-initialised and no remote is configured yet. `.golangci.yml` and `.gitignore` were carried over from it.
 
 ## Goal
 

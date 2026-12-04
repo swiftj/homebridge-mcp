@@ -16,13 +16,7 @@ linters:
     - noctx
     - staticcheck
     - unused
-  exclusions:
-    paths:
-      - lk/internal/gen
 
 formatters:
   enable:
     - gofmt
-  exclusions:
-    paths:
-      - lk/internal/gen
