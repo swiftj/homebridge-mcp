@@ -9,6 +9,7 @@ homebridge-mcp is an MCP server for administering a Homebridge instance. It is w
 | [security.md](security.md) | Threat model, authentication, scopes, confirmation, secrets, untrusted data, audit log, host privilege |
 | [configuration.md](configuration.md) | Flags, environment, data directory, deployment, privileged operations |
 | [roadmap.md](roadmap.md) | Build order and what exists today |
+| [verification.md](verification.md) | Checklist for the checks that need real hosts and services |
 
 ## Capabilities
 
