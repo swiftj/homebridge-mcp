@@ -4,6 +4,16 @@ The test suite runs against fakes. The checks here run against real hosts and re
 
 For every check, write down the result in the **Record** line: what you saw, the time taken, and any output that differs from what is expected. When a check fails, stop and fix the code or the docs before going on. The steps after a failed one usually depend on it. When a section is complete, update the open checks in [roadmap.md](roadmap.md) and correct any doc that turned out to be wrong.
 
+On the Ubuntu host, [scripts/verify-host.sh](../scripts/verify-host.sh) runs sections 0 to 6 and 9 to 11 for you. It walks through each check, asks before anything that changes the host, and writes the results to `verification-results-<host>-<date>.md`:
+
+```sh
+git clone https://github.com/swiftj/homebridge-mcp.git && cd homebridge-mcp
+sudo ./scripts/verify-host.sh --binary ./homebridge-mcp-linux-arm64   # first run: also installs the server
+sudo ./scripts/verify-host.sh                                         # later runs
+```
+
+The script calls tools itself, as an MCP client that doesn't support confirmation prompts, so the server doesn't ask before write tools. The script asks you to type `yes` instead. Sections 7 and 8 need other machines and are done by hand.
+
 Tool calls are written as `tool {inputs}` and are made from an MCP client connected with an admin token, for example:
 
 ```sh
