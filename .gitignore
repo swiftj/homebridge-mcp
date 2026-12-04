@@ -1,0 +1,20 @@
+# Secrets — never commit
+.env
+.env.*
+
+# Build output
+dist/
+
+# Test / coverage artifacts
+*.test
+# Root-level coverage output only: internal/mcpserver/coverage.go is source.
+/coverage.*
+*.out
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Agent worktrees
+.claude/worktrees/
