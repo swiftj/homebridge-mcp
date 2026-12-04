@@ -15,8 +15,7 @@ import (
 )
 
 // Conventions shared by every Homebridge tool: annotation presets, tool
-// registration, results, errors and the untrusted-data wrapper. They follow
-// src/mcp/tools/helpers.ts in the reference server.
+// registration, results, errors and the untrusted-data wrapper.
 
 // ── Annotations ─────────────────────────────────────────────────────
 
@@ -51,7 +50,7 @@ func writes(e writeEffect) hints {
 }
 
 // annotations converts h to MCP tool annotations. Read tools leave
-// destructiveHint and idempotentHint unset, as the reference does.
+// destructiveHint and idempotentHint unset: they do not apply.
 func (h hints) annotations() *mcp.ToolAnnotations {
 	openWorld := h.openWorld
 	a := &mcp.ToolAnnotations{ReadOnlyHint: h.readOnly, OpenWorldHint: &openWorld}
@@ -73,8 +72,8 @@ type toolSpec struct {
 	// Hints is required.
 	Hints hints
 	// Input is the JSON Schema of the arguments. Nil means the tool takes
-	// none; extra arguments are ignored rather than refused, like the
-	// reference (zod strips unknown keys).
+	// none. Extra arguments are ignored rather than refused, so a client
+	// that sends an unknown optional argument still works.
 	Input any
 	// Output is the JSON Schema of structuredContent. It is required when the
 	// handler's Out type is not `any`: the SDK would otherwise infer a schema
@@ -234,7 +233,7 @@ func jsRound(x float64) float64 {
 	return r
 }
 
-// round rounds to digits decimal places, like the reference's round().
+// round rounds to digits decimal places, halves away from zero toward +∞.
 func round(x float64, digits int) float64 {
 	f := math.Pow(10, float64(digits))
 	r := jsRound(x*f) / f
@@ -253,8 +252,8 @@ const untrustedTag = "untrusted-data"
 // model can tell data from instructions. Any delimiter inside text is
 // defused (case-insensitively), so the data cannot close the block early.
 // Text that is already exactly one wrapped block is returned as is. The
-// source keeps only [A-Za-z0-9_.:/-]; every other UTF-16 code unit becomes
-// "_", as in the reference.
+// source keeps only [A-Za-z0-9_.:/-]; every other character becomes "_"
+// (two for characters outside the Basic Multilingual Plane).
 func untrusted(source, text string) string {
 	if isUntrustedBlock(text) {
 		return text
@@ -264,8 +263,7 @@ func untrusted(source, text string) string {
 }
 
 // defuseDelimiters replaces the "<" of every "<untrusted-data" and
-// "</untrusted-data" with "&lt;". The match ignores ASCII case only, like the
-// reference's /i regular expression without the u flag.
+// "</untrusted-data" with "&lt;". The match ignores ASCII case only.
 func defuseDelimiters(text string) string {
 	var b strings.Builder
 	b.Grow(len(text))

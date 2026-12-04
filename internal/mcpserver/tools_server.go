@@ -40,10 +40,10 @@ func registerServerTools(s *mcp.Server, hb Homebridge) {
 	addTool(s, toolSpec{
 		Name:  "get_homebridge_status",
 		Title: "Homebridge status",
-		Description: "Check whether the Homebridge process is running: returns status up, pending (starting or restarting) or down. " +
-			"Use it after restart_homebridge to see when Homebridge is back. " +
-			"For versions, paths and OS use get_server_status; for plugins running in their own process use list_child_bridges. " +
-			"Pairing codes are left out; use get_pairing_info for those.",
+		Description: "Report whether Homebridge is running: status is up, pending (starting or restarting) or down. " +
+			"Poll it after restart_homebridge until it reports up. " +
+			"Versions, paths and OS details come from get_server_status, and plugins in their own process from list_child_bridges. " +
+			"HomeKit pairing codes are never included; only get_pairing_info returns them.",
 		Hints:  readOnly,
 		Output: statusSchema,
 	}, handle("getting Homebridge status", func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, map[string]any, error) {
@@ -59,10 +59,10 @@ func registerServerTools(s *mcp.Server, hb Homebridge) {
 	addTool(s, toolSpec{
 		Name:  "get_server_status",
 		Title: "Server information",
-		Description: "Get details of the server Homebridge runs on: Node.js version, OS, service user, config.json, storage and plugin paths, " +
-			"whether it runs in Docker, a Synology package or package mode, insecure mode, server time and the default network interface " +
-			"(paths need an admin Homebridge token). Use it to check the environment, e.g. before installing a plugin; " +
-			"whether Homebridge is running is get_homebridge_status.",
+		Description: "Describe the environment Homebridge runs in: Node.js version, operating system, service user, " +
+			"locations of config.json, storage and plugins, how it is packaged (Docker, Synology, package mode), insecure mode, " +
+			"the host's clock and its default network interface. Paths are only reported to an admin Homebridge account. " +
+			"Check it before installing plugins or upgrading. For whether Homebridge is running call get_homebridge_status.",
 		Hints:  readOnly,
 		Output: serverInfoSchema,
 	}, handle("getting server info", func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, map[string]any, error) {

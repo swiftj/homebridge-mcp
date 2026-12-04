@@ -7,7 +7,7 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
 
-// Homebridge is what the parity tools need from the Homebridge UI API.
+// Homebridge is what the tools need from the Homebridge UI API.
 // *hbui.Client implements it; tests use a fake.
 type Homebridge interface {
 	HomebridgeStatus(ctx context.Context) (map[string]any, error)

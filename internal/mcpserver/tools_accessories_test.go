@@ -91,7 +91,7 @@ func TestListAccessories(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("structured = %+v\nwant %+v", got, want)
 	}
-	// The text block is the bare list, as in the reference.
+	// The text block is the bare list.
 	var fromText []accessorySummary
 	if err := json.Unmarshal([]byte(text(res)), &fromText); err != nil || !reflect.DeepEqual(fromText, want.Accessories) {
 		t.Errorf("text = %s (%v), want the bare list", text(res), err)
@@ -137,7 +137,7 @@ func TestListAccessoriesFilters(t *testing.T) {
 func TestListAccessoriesErrors(t *testing.T) {
 	hb := &fakeHomebridge{accessories: testAccessories(), layout: testLayout()}
 	wantError(t, call(t, connect(t, hb), "list_accessories", map[string]any{"room": "Garage"}),
-		`Room not found: "Garage". Available rooms: Living Room, Kitchen`)
+		`No room named "Garage". Rooms: Living Room, Kitchen`)
 
 	hb = &fakeHomebridge{accErr: errors.New("connect: connection refused")}
 	wantError(t, call(t, connect(t, hb), "list_accessories", nil), "Error listing accessories: connect: connection refused")

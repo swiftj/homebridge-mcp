@@ -217,11 +217,11 @@ func TestParseTimeBoundErrors(t *testing.T) {
 			if err == nil {
 				t.Fatalf("ParseTimeBound(%q) succeeded", in)
 			}
-			want := `Cannot read the time "` + in + `": use an ISO date like 2026-10-04T18:00 or a duration like 30m, 1h, 2d.`
+			want := `unrecognised time "` + in + `": give an ISO 8601 time such as 2026-10-04T18:00, or how long ago, such as 45m, 6h or 3d`
 			if err.Error() != want {
 				t.Errorf("error = %q, want %q", err, want)
 			}
-			if !strings.Contains(err.Error(), "30m, 1h, 2d") {
+			if !strings.Contains(err.Error(), "45m, 6h or 3d") {
 				t.Errorf("error lacks examples: %q", err)
 			}
 		})

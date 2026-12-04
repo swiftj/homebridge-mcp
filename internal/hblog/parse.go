@@ -108,14 +108,13 @@ func levelFromText(message string) Level {
 var (
 	// isoStamp is 2026-10-04 20:00:00 (also with T or a comma, seconds optional).
 	isoStamp = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?`)
-	// localStamp is 10/4/2026, 8:00:00 PM or 4.10.2026, 20:00:00. The
-	// reference requires the same separator twice with a backreference; here
-	// the two separators are alternatives: groups 2 (slash) and 3 (dot).
+	// localStamp is 10/4/2026, 8:00:00 PM or 4.10.2026, 20:00:00. Both
+	// separators must match; RE2 has no backreferences, so the two are
+	// alternatives: groups 2 (slash) and 3 (dot).
 	localStamp = regexp.MustCompile(`^(\d{1,2})(?:/(\d{1,2})/|\.(\d{1,2})\.)(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?`)
 )
 
-// fallbackLayouts stand in for the reference's last resort, JavaScript's
-// Date.parse, for stamps with an explicit zone.
+// fallbackLayouts are tried last, for stamps that carry an explicit zone.
 var fallbackLayouts = []string{
 	time.RFC3339Nano,
 	time.RFC1123Z,
@@ -275,5 +274,5 @@ func ParseTimeBound(input string, now time.Time, loc *time.Location) (time.Time,
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("Cannot read the time %q: use an ISO date like 2026-10-04T18:00 or a duration like 30m, 1h, 2d.", input) //nolint:staticcheck // ST1005: message text kept identical to the reference server
+	return time.Time{}, fmt.Errorf("unrecognised time %q: give an ISO 8601 time such as 2026-10-04T18:00, or how long ago, such as 45m, 6h or 3d", input)
 }

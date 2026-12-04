@@ -1,5 +1,5 @@
-// Package hbui is a client for the Homebridge UI REST API (homebridge-config-ui-x
-// or Homebridge Glass UI), the backend for the parity tools.
+// Package hbui is a client for the REST API of the Homebridge UI
+// (homebridge-config-ui-x), the web interface installed alongside Homebridge.
 package hbui
 
 import (
@@ -100,13 +100,15 @@ var missingRouteBody = regexp.MustCompile(`Cannot (GET|POST|PUT|PATCH|DELETE) |^
 
 // MissingRoute reports that the UI has no such route at all (NestJS answers
 // "Cannot GET /api/…"), as opposed to a 404 from an existing route such as
-// "accessory not found". It is how Glass UI-only endpoints are detected.
+// "accessory not found". It tells an older or differently configured UI
+// apart from a real failure.
 func (e *APIError) MissingRoute() bool {
 	return e.Status == 404 && missingRouteBody.MatchString(e.Body)
 }
 
-// UnsupportedError says a feature needs a different Homebridge UI than the
-// one running. Clients see its message as is.
+// UnsupportedError says the running Homebridge UI does not offer something a
+// tool needs, for example the log route on an install without hb-service.
+// Clients see its message as is.
 type UnsupportedError struct {
 	Feature string
 	Method  string
@@ -114,5 +116,5 @@ type UnsupportedError struct {
 }
 
 func (e *UnsupportedError) Error() string {
-	return fmt.Sprintf("%s requires Homebridge Glass UI (this Homebridge UI has no %s %s)", e.Feature, e.Method, e.Path)
+	return fmt.Sprintf("%s is not available: this Homebridge UI has no %s %s", e.Feature, e.Method, e.Path)
 }

@@ -1,0 +1,507 @@
+# Tools, resources and prompts
+
+Every MCP capability homebridge-mcp offers. **Status** is `built` or `planned`; [roadmap.md](roadmap.md) gives the order.
+
+## Conventions
+
+These hold for every tool unless its entry says otherwise.
+
+- **Names** are `snake_case` verbs: `list_`, `get_`, `set_`, `run_`, `save_`, `find_`, plus plain verbs for actions (`install_plugin`, `restart_homebridge`).
+- **Scope** is the token scope the tool needs ([security.md](security.md#scopes)). A tool outside the session's scope is not in its tool list.
+- **Hints** are the MCP annotations:
+  - `read`: `readOnlyHint: true`
+  - `write`: `readOnlyHint: false`, plus the flags listed: `destructive`, `idempotent`
+  - `open world`: the tool reaches the internet (npm, Node.js downloads, notification services); otherwise `openWorldHint: false`
+- **Confirmation:** every `destructive` tool asks the user to confirm through MCP elicitation when the client supports it, except on a dry run ([security.md](security.md#confirmation)).
+- **Inputs:** unknown arguments are ignored, not refused. Optional booleans default to `false` unless stated.
+- **Output:** list and get tools return `structuredContent` with an `outputSchema`. Schemas are loose (extra fields are allowed), because Homebridge UI versions add fields. A text block is always present too, for clients that ignore structured content; for list tools it is the bare array.
+- **Errors** are tool results with `isError: true` and the text `Error <action>: <reason>`, never protocol errors. A route the running Homebridge UI does not have is reported as not available, with the route named.
+- **Untrusted text** (logs, changelogs, READMEs, names from Homebridge or npm) is wrapped in `<untrusted-data source="…">` ([security.md](security.md#untrusted-data)).
+- **Writes that change config or software** support `dryRun`, are validated first, take a backup, are recorded in the change history and name what undoes them ([security.md](security.md#changes-are-recoverable)).
+- **Identifiers:** `uniqueId` is an accessory service id from `list_accessories`. `deviceId` is a child bridge's username, `AA:BB:CC:DD:EE:FF` or the same 12 hex digits without colons, compared ignoring case. Plugin names follow npm naming rules: `^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$`.
+
+## Server
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `get_mcp_server_info` | read | read | built |
+| `get_homebridge_status` | read | read | built |
+| `get_server_status` | read | read | built |
+| `restart_homebridge` | admin | write · destructive | planned |
+| `get_pairing_info` | read | read | planned |
+| `get_cached_accessories` | read | read | planned |
+| `remove_cached_accessory` | admin | write · destructive · idempotent | planned |
+| `reset_cached_accessories` | admin | write · destructive · idempotent | planned |
+| `find_stale_cached_accessories` | read | read | planned |
+| `remove_stale_cached_accessories` | admin | write · destructive · idempotent | planned |
+
+**`get_mcp_server_info`**: this server's name, version, Go version, OS and architecture. No inputs. Structured.
+
+**`get_homebridge_status`**: whether Homebridge is `up`, `pending` (starting or restarting) or `down`, plus whatever else the Homebridge UI reports with it. No inputs. Structured; `status` is a string. HomeKit and Matter pairing fields are removed.
+
+**`get_server_status`**: the environment Homebridge runs in: Node.js version, OS, service user, config, storage and plugin paths (admin accounts only), packaging (Docker, Synology, package mode), insecure mode, host clock, default network interface. No inputs. Structured, passed through as the Homebridge UI reports it.
+
+**`restart_homebridge`**: restart Homebridge; every accessory is unavailable meanwhile. No inputs. Returns once the restart is requested; poll `get_homebridge_status`. When Homebridge UI or bridge settings changed, the Homebridge UI restarts its whole service, so its API is briefly unavailable too; the result says which kind of restart happened. Recorded in the change history (not undoable). For one plugin in a child bridge, prefer `restart_child_bridge`.
+
+**`get_pairing_info`**: the HomeKit setup code, setup URI and pairing state of the main bridge. No inputs. The only tool that returns pairing codes; its description tells the model to call it only when the user asks to pair.
+
+**`get_cached_accessories`**: accessories Homebridge keeps in its on-disk cache.
+
+| Input | Type | Notes |
+|---|---|---|
+| `verbose` | boolean | Full cached objects instead of the summary |
+
+Summary entries: `UUID`, `displayName`, `plugin`, `platform`, `category`, `cacheFile` (which bridge's cache file holds it).
+
+**`remove_cached_accessory`**: delete one cached accessory.
+
+| Input | Type | Notes |
+|---|---|---|
+| `uuid` | string, required | From `get_cached_accessories` |
+| `cacheFile` | string | Required for accessories of a child bridge |
+| `dryRun` | boolean | Show the entry that would be removed |
+
+**`reset_cached_accessories`**: delete every cached accessory. HomeKit may treat them as new afterwards and lose rooms, names and automations; the description says so and the confirmation repeats it. No inputs besides `dryRun`. A restart is needed afterwards.
+
+**`find_stale_cached_accessories`**: cached accessories whose plugin is no longer installed, whose platform is gone from the config, or which have been absent from the live accessories for longer than `olderThanDays` ([services.md](services.md#stale-cached-accessories)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `olderThanDays` | integer 1–365 | Default 14; needs recorder history for the age test |
+
+Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reasons[]`.
+
+**`remove_stale_cached_accessories`**: remove what `find_stale_cached_accessories` reports, as one batch.
+
+| Input | Type | Notes |
+|---|---|---|
+| `olderThanDays` | integer 1–365 | Default 14 |
+| `uuids` | string[] | Only these, each of which must be stale |
+| `dryRun` | boolean | |
+
+## Accessories
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `list_accessories` | read | read | built |
+| `get_accessory` | read | read | built |
+| `get_accessory_layout` | read | read | planned |
+| `set_accessory` | control | write · idempotent | planned |
+| `set_accessories` | control | write · idempotent | planned |
+| `set_security_accessory` | admin | write · destructive · idempotent | planned |
+| `get_accessory_history` | read | read | planned |
+| `find_unresponsive_accessories` | read | read | planned |
+
+**Filters** (`list_accessories`, `set_accessories.filter`), all optional, all must match:
+
+| Filter | Match |
+|---|---|
+| `room` | Room name in the Homebridge UI layout, exact, ignoring case. An unknown room is an error that names the rooms. |
+| `type` | Service type, exact, ignoring case (`Lightbulb`, `Switch`, `Thermostat`) |
+| `manufacturer` | Manufacturer contains the text, ignoring case |
+| `excludeManufacturer` | Manufacturer does not contain the text |
+| `name` | Service name contains the text, ignoring case |
+
+**`list_accessories`**: live accessories, one entry per service. Inputs: the filters. Structured `accessories[]`: `uniqueId`, `serviceName`, `type`, `manufacturer`, `model` (null when unknown), `values` (current characteristic values).
+
+**`get_accessory`**: one accessory in full: every characteristic with value, format, unit, range, step, allowed values and write permission, plus accessory information. Input `uniqueId` (required). Structured, passed through with every field the Homebridge UI sends.
+
+**`get_accessory_layout`**: the rooms of the Homebridge UI layout and the services in each: `[{name, services: [{uniqueId, serviceName, type, manufacturer}]}]`. No inputs.
+
+**`set_accessory`**: write one characteristic.
+
+| Input | Type | Notes |
+|---|---|---|
+| `uniqueId` | string, required | |
+| `characteristicType` | string, required | Matched ignoring case, sent in its canonical form |
+| `value` | string, number or boolean, required | Checked and converted against the characteristic ([security.md](security.md#accessory-safety)) |
+
+Refuses security characteristics, naming `set_security_accessory`. An unknown characteristic is an error listing the writable ones. Returns the Homebridge UI's reply.
+
+**`set_accessories`**: write one characteristic on many accessories.
+
+| Input | Type | Notes |
+|---|---|---|
+| `uniqueIds` | string[] (1–200) | Exactly one of `uniqueIds` and `filter` |
+| `filter` | object | The filters above |
+| `characteristicType` | string, required | A security characteristic is refused before anything else |
+| `value` | string, number or boolean, required | |
+| `dryRun` | boolean | |
+| `maxTargets` | integer 1–200 | Default 25; more targets than this is an error that says what to raise it to |
+
+Targets that are security accessories, lack the characteristic or fail validation are skipped with the reason. Duplicate ids are ignored. Writes run 4 at a time. Dry run: `{dryRun, wouldChange, planned: [{uniqueId, serviceName, characteristicType, from, to}], skipped}`. Otherwise `{changed, failed, results: [{uniqueId, serviceName, ok, value | error}], skipped}`.
+
+**`set_security_accessory`**: lock or unlock, open or close a garage door, arm or disarm a security system. Same inputs as `set_accessory`. Only security characteristics are accepted here; anything else is refused with a pointer to `set_accessory`. Values: `LockTargetState` 0 unsecured, 1 secured; `TargetDoorState` 0 open, 1 closed; `SecuritySystemTargetState` 0 stay, 1 away, 2 night, 3 disarm. The confirmation names the accessory and the action in words.
+
+**`get_accessory_history`**: recorded values of one accessory over time, from the recorder ([services.md](services.md#recorder)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `uniqueId` | string, required | |
+| `hours` | number, >0 and ≤ 8760 | Default 24; capped by retention |
+| `type` | string matching `^[\w.-]{1,64}$` | Only this characteristic |
+| `maxPoints` | integer 2–500 | Default 48 |
+
+Output: `{uniqueId, from, to, hours, series: [{type, description, unit, count, min: {value, at}, max: {value, at}, avg, last: {value, at}, points: [[time, value]]}], coverage, note}`. Times are UTC to the minute (`YYYY-MM-DDTHH:MMZ`), values rounded to 2 decimals. `avg` is time-weighted (each value counts until the next one). Points are averaged into equal time buckets. `coverage` is the share of the period the recorder was running; `note` explains an empty result.
+
+**`find_unresponsive_accessories`**: accessories that may not be responding, with evidence, grouped by plugin ([services.md](services.md#unresponsive-devices)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `hours` | integer 1–168 | Default 24 |
+| `plugin` | string | Only this plugin's accessories |
+
+## Child bridges
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `list_child_bridges` | read | read | planned |
+| `get_child_bridge_health` | read | read | planned |
+| `restart_child_bridge` | admin | write · destructive · idempotent | planned |
+| `stop_child_bridge` | admin | write · destructive · idempotent | planned |
+| `start_child_bridge` | admin | write · idempotent | planned |
+| `configure_child_bridge` | admin | write · destructive | planned |
+
+**`list_child_bridges`**: plugins running in their own Homebridge process. No inputs. Structured `childBridges[]`: `username`, `name`, `plugin`, `identifier`, `status`, `paired`, `pid`, `port`, `manuallyStopped`. Pairing codes are never included.
+
+**`get_child_bridge_health`**: restarts, crashes, crash loops and uptime per child bridge, from the recorder and the log ([services.md](services.md#child-bridge-health)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `deviceId` | string | Only this bridge |
+
+Structured: `crashLoop: {crashes, windowMinutes}` (the rule: 3 in 10), `bridges[]`: `username`, `name`, `plugin`, `status`, `pid`, `uptime` (seconds or null), `upSince`, `restartCount`, `crashCount`, `recentCrashes[]`, `lastCrashAt`, `crashLoop`, `manuallyStopped`, plus `coverage`.
+
+**`restart_child_bridge`**, **`stop_child_bridge`**, **`start_child_bridge`**: input `deviceId` (required). Return once requested; follow with `list_child_bridges`. Restarts and stops requested here are not counted as crashes.
+
+**`configure_child_bridge`**: move a plugin's platform or accessory block into its own child bridge, change that bridge's settings, or move it back to the main bridge.
+
+| Input | Type | Notes |
+|---|---|---|
+| `platform` / `accessory` | string | Exactly one: the block to change |
+| `name` | string | Needed when several blocks match |
+| `enabled` | boolean, required | `true`: runs in a child bridge; `false`: back on the main bridge |
+| `bridgeName` | string | Default: the plugin's display name |
+| `port` | integer 1024–65535 | Default: next free port |
+| `dryRun` | boolean | |
+
+A new child bridge gets a fresh, unique `username` and port; validation ([services.md](services.md#config-validation)) runs before writing. The result says that a restart and pairing the new bridge in the Home app are needed, and names the change to undo.
+
+## Scenes
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `list_scenes` | read | read | planned |
+| `run_scene` | control | write · idempotent | planned |
+| `save_scene` | admin | write | planned |
+| `delete_scene` | admin | write · destructive · idempotent | planned |
+
+Scenes are stored by this server ([services.md](services.md#scenes)). A scene is found by `id`, or by name ignoring case.
+
+**`list_scenes`**: no inputs. Structured `scenes[]`: `id`, `name`, `actions[]` (`uniqueId`, `characteristicType`, `value`), `schedules` (empty), `lastRun` (`at`, `ok`, `trigger`).
+
+**`run_scene`**: input `scene` (id or name, required). An unknown scene is an error naming the scenes. A scene that now contains a security write (an accessory replaced since) is refused whole. Result: `{name, sceneId, ok, results: [{uniqueId, characteristicType, value, ok, error}]}`.
+
+**`save_scene`**: capture the current state of accessories as a scene.
+
+| Input | Type | Notes |
+|---|---|---|
+| `name` | string 1–64, required | Trimmed. An existing name is replaced |
+| `uniqueIds` | string[] 1–50, required | |
+| `characteristics` | string[] | Only these, ignoring case |
+| `dryRun` | boolean | |
+
+Result `{created, skipped}`; dry run `{dryRun, name, actions, skipped}`. Zero capturable actions, or more than 50, is an error.
+
+**`delete_scene`**: input `scene` (required), `dryRun`. Recorded in the change history and undoable.
+
+## Notifications and alerts
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `send_test_notification` | admin | write · open world | planned |
+| `list_notification_channels` | read | read | planned |
+| `set_notification_channel` | admin | write · idempotent | planned |
+| `remove_notification_channel` | admin | write · destructive · idempotent | planned |
+| `list_alert_rules` | read | read | planned |
+| `set_alert_rule` | admin | write · idempotent | planned |
+| `list_alerts` | read | read | planned |
+
+See [services.md](services.md#watchdog-and-notifications).
+
+**`send_test_notification`**: input `channel` (`webhook`, `ntfy`, `pushover`, `telegram`, `email`; default every enabled channel). Result `[{channel, ok, error}]`. At most one test per channel per minute.
+
+**`list_notification_channels`**: configured channels with secrets redacted.
+
+**`set_notification_channel`**: add or replace a channel.
+
+| Input | Type | Notes |
+|---|---|---|
+| `channel` | enum, required | `webhook`, `ntfy`, `pushover`, `telegram`, `email` |
+| `enabled` | boolean | Default true |
+| `settings` | object, required | Per channel: `url` and optional `headers` (webhook); `url` and optional `token` (ntfy); `appToken`, `userKey` (pushover); `botToken`, `chatId` (telegram); `host`, `port`, `username`, `password`, `from`, `to`, `tls` (email). `__REDACTED__` keeps a stored secret. |
+| `sendTest` | boolean | Send a test after saving |
+
+**`remove_notification_channel`**: input `channel` (required).
+
+**`list_alert_rules`**: every rule with its settings and whether it is enabled.
+
+**`set_alert_rule`**: input `rule` (required: `homebridge_down`, `child_bridge_crash_loop`, `upgrade_failed`, `accessory_unresponsive`, `low_disk`, `high_memory`, `new_error`), and any of `enabled`, `threshold` (rule-specific number), `forMinutes`, `cooldownMinutes`, `quietHours` (`{start: "22:00", end: "07:00"}`).
+
+**`list_alerts`**: active alerts and those that cleared in the last `hours` (default 24): rule, subject, started, cleared, notified channels.
+
+## Config
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `get_config` | read | read | planned |
+| `validate_config` | read | read | planned |
+| `update_config` | admin | write · destructive · idempotent | planned |
+| `patch_config` | admin | write · destructive · idempotent | planned |
+| `list_config_backups` | read | read | planned |
+| `restore_config` | admin | write · destructive · idempotent | planned |
+| `set_plugin_enabled` | admin | write · destructive · idempotent | planned |
+
+Secrets are redacted as `__REDACTED__` in everything these tools return ([security.md](security.md#secrets)).
+
+**Dry-run preview** (all config writes): `{dryRun: true, changed, changes: [{path, op: add|remove|change, before, after}] (first 100), changesTruncated, diff, validation, note}`. `diff` is a unified diff of the redacted config, 2-space JSON, 3 lines of context. Paths look like `platforms[2].username`.
+
+**After a write:** the result names the config backup the Homebridge UI made before writing, the change-history entry, and that a restart is needed for Homebridge to load the change.
+
+**`get_config`**: the redacted config.json. Input `includeSecrets` (boolean) exists only when secrets are allowed for the session ([security.md](security.md#secrets)).
+
+**`validate_config`**: run every check in [services.md](services.md#config-validation).
+
+| Input | Type | Notes |
+|---|---|---|
+| `config` | object | A proposed config; default the current one. `__REDACTED__` is restored first |
+
+Structured: `valid`, `errors[]`, `warnings[]`, each `{path, rule, message}`, plus `unchecked[]` (plugins without a schema).
+
+**`update_config`**: replace the whole config.
+
+| Input | Type | Notes |
+|---|---|---|
+| `config` | object, required | Must contain a `bridge` object |
+| `dryRun` | boolean | |
+
+**`patch_config`**: change one platform or accessory block.
+
+| Input | Type | Notes |
+|---|---|---|
+| `platform` / `accessory` | string | Exactly one |
+| `name` | string | Needed when several blocks match; the error lists them |
+| `patch` | object, required | Objects merge recursively, `null` deletes a key, arrays and values replace. The block's `platform`/`accessory` key cannot change |
+| `dryRun` | boolean | |
+
+Result `{updated: <redacted block>, note}`.
+
+**`list_config_backups`**: input `limit` (1–500, default 20). Result `{total, backups: [{id, timestamp}]}`, newest first.
+
+**`restore_config`**: input `backupId` (digits, required), `dryRun`. A backup without a `bridge` object is refused.
+
+**`set_plugin_enabled`**: enable or disable a plugin without uninstalling it (Homebridge's `disabledPlugins` list, through the Homebridge UI's own enable and disable routes).
+
+| Input | Type | Notes |
+|---|---|---|
+| `name` | plugin name, required | Must be installed |
+| `enabled` | boolean, required | |
+| `dryRun` | boolean | |
+
+## Backups
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `create_backup` | admin | write | planned |
+| `list_backups` | read | read | planned |
+| `restore_backup` | admin | write · destructive | planned |
+
+Full instance backups (config, plugins list, accessory cache, pairing state), as the Homebridge UI makes them.
+
+**`create_backup`**: no inputs. Result `{created: true, backup: {id, timestamp, fileName, sizeMB}}`.
+
+**`list_backups`**: no inputs. `[{id, timestamp, fileName, sizeMB}]`, newest first. The Homebridge UI also makes one automatically every night and keeps 7 days.
+
+**`restore_backup`**: restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup's date, plugins and Node.js version against the current ones). A job; a config backup and a new instance backup are taken first so the restore itself can be undone.
+
+## Plugins
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `list_plugins` | read | read | planned |
+| `search_plugins` | read | read · open world | planned |
+| `lookup_plugin` | read | read · open world | planned |
+| `get_plugin_versions` | read | read · open world | planned |
+| `get_plugin_config_schema` | read | read | planned |
+| `get_plugin_changelog` | read | read | planned |
+| `get_plugin_trust` | read | read · open world | planned |
+| `install_plugin` | admin | write · destructive · open world | planned |
+| `update_plugin` | admin | write · destructive · open world | planned |
+| `uninstall_plugin` | admin | write · destructive · open world | planned |
+| `get_plugin_job` | read | read | planned |
+
+Read tools taking a plugin take `pluginName` (required). `verbose` (boolean) returns full objects instead of summaries.
+
+**`list_plugins`**: installed plugins. Input `verbose`. Structured `plugins[]`: `name`, `displayName`, `installedVersion`, `latestVersion`, `updateAvailable`, `verifiedPlugin`, `disabled`.
+
+**`search_plugins`**: search npm for Homebridge plugins. Inputs `query` (required), `verbose`. Entries: `name`, `displayName`, `description`, `latestVersion`, `lastUpdated`, `verifiedPlugin`, `installedVersion`, plus a one-line trust summary.
+
+**`lookup_plugin`**: npm details of one plugin. **`get_plugin_versions`**: its published versions and dist-tags. **`get_plugin_config_schema`**: its config schema. **`get_plugin_changelog`**: its changelog, as untrusted text with source `changelog:<pluginName>`.
+
+**`get_plugin_trust`**: trust signals for a plugin ([services.md](services.md#plugin-trust-signals)). Input `pluginName`. Structured: `verified`, `latestVersion`, `published`, `releasesLastYear`, `weeklyDownloads`, `deprecated`, `repository`, `openIssues`, `license`, `vulnerabilities[]`, `nativeCode`, and `summary`.
+
+**`install_plugin`**, **`update_plugin`**, **`uninstall_plugin`**: run as jobs with preflight and rollback ([services.md](services.md#upgrade-preflight-and-rollback)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `name` | plugin name, required | |
+| `version` | string | Version or dist-tag (not for uninstall); default latest |
+| `wait` | boolean | Default true: wait up to 120 s, checking every 2 s |
+| `dryRun` | boolean | Return the preflight only |
+| `force` | boolean | Proceed despite a `block` verdict |
+| `autoRollback` | boolean | Default true (install and update) |
+
+Result: `{jobId, action, name, status, startedAt, finishedAt, output, preflight, change, note}`. `status` is `running`, `succeeded`, `failed` or `rolled_back`; `output` is the last 4000 characters, masked. Uninstall leaves the plugin's config blocks and cached accessories; the note says how to remove them.
+
+**`get_plugin_job`**: input `jobId` (required). Same result shape, without waiting.
+
+## Homebridge and Node.js
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `check_upgrade` | read | read · open world | planned |
+| `update_homebridge` | admin | write · destructive · open world | planned |
+| `get_node_status` | read | read · open world | planned |
+| `upgrade_node` | admin | write · destructive · open world | planned |
+| `rebuild_plugins` | admin | write · destructive | planned |
+| `get_job` | read | read | planned |
+| `list_jobs` | read | read | planned |
+
+**`check_upgrade`**: the preflight on its own, for planning ([services.md](services.md#upgrade-preflight-and-rollback)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `target` | enum, required | `plugin`, `homebridge` or `node` |
+| `name` | plugin name | Required for `plugin`; `all` checks every plugin with an update |
+| `version` | string | Default: latest (plugin, Homebridge) or latest LTS (Node.js) |
+
+Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `detail`), `incompatiblePlugins[]` (Node.js and Homebridge targets), `breakingChanges` (untrusted text), `advisories[]`.
+
+**`update_homebridge`**: update Homebridge itself. Inputs `version`, `wait`, `dryRun`, `force`, `autoRollback`. A job like the plugin tools.
+
+**`get_node_status`**: the Node.js version Homebridge runs on, how it was installed, the latest version of the current major line and the latest LTS, end-of-life dates, and whether an upgrade path is supported on this host. No inputs.
+
+**`upgrade_node`**: change the Node.js version Homebridge runs on. The riskiest tool here.
+
+| Input | Type | Notes |
+|---|---|---|
+| `version` | string | Exact version or `lts`; default the latest LTS |
+| `wait` | boolean | Default true |
+| `dryRun` | boolean | Preflight only: every plugin's compatibility |
+| `force` | boolean | |
+| `autoRollback` | boolean | Default true |
+
+Sequence: preflight, record the current version, change it (how depends on the install; see [services.md](services.md#upgrade-preflight-and-rollback)), rebuild native modules, restart Homebridge, watch health, roll back on failure. On the official apt package Node.js comes with the `homebridge` package, so `version` must be one that package ships; the dry run lists which package versions bring which Node.js versions.
+
+**`rebuild_plugins`**: rebuild native modules of installed plugins (after a Node.js change made outside this server). Inputs `name` (one plugin; default all), `wait`.
+
+**`get_job`**: any job by `jobId`. **`list_jobs`**: recent jobs, newest first; inputs `limit` (1–100, default 20), `status`.
+
+## Changes
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `list_changes` | read | read | planned |
+| `get_change` | read | read | planned |
+| `undo_last_change` | admin | write · destructive | planned |
+| `undo_change` | admin | write · destructive | planned |
+
+See [services.md](services.md#change-history-and-undo).
+
+**`list_changes`**: inputs `limit` (1–200, default 20), `since` (ISO time or `30m`, `6h`, `2d`, `1w`), `tool`. Structured `changes[]`: `id`, `time`, `tool`, `by`, `summary`, `undoable`, `undoneBy`.
+
+**`get_change`**: input `id` (required). The full entry including its redacted diff and job.
+
+**`undo_last_change`**: undo the newest undoable change. Inputs `dryRun`, `force`. **`undo_change`**: the same for a given `id`. Both refuse when later changes depend on the target, listing them, unless `force`.
+
+## Logs and diagnosis
+
+| Tool | Scope | Hints | Status |
+|---|---|---|---|
+| `get_recent_logs` | read | read | built |
+| `search_logs` | read | read | planned |
+| `get_log_insights` | read | read | planned |
+| `get_system_info` | read | read | built |
+| `get_host_health` | read | read | planned |
+| `run_security_audit` | read | read · open world | planned |
+
+**`get_recent_logs`**: the end of the Homebridge log, colour codes removed, credentials masked, as untrusted text with source `homebridge-log`. Input `lines` (1–5000, default 200). Only the last 16 MB of a larger log is read, and the result says so. Needs an hb-service install.
+
+**`search_logs`**: search the log.
+
+| Input | Type | Notes |
+|---|---|---|
+| `pattern` | string | Text to find; optional when another filter is given |
+| `regex` | boolean | Treat `pattern` as a Go (RE2) regular expression. RE2 runs in linear time, so no pattern can hang the server |
+| `caseSensitive` | boolean | |
+| `limit` | integer 1–2000 | Default 100; the most recent matches are kept |
+| `since`, `until` | string | ISO time (Homebridge host's local time) or how long ago: `45m`, `6h`, `3d`, `1w` |
+| `level` | enum | Minimum level: `error` > `warn` > `info` > `debug`, read from the log's colours |
+| `plugin` | string | The `[prefix]` after the timestamp contains this, ignoring case |
+| `context` | integer 0–20 | Lines around each match; matches marked `>`, groups separated by `--` |
+
+Structured: `{total, shown, truncated, matches: [{line, time, level, plugin, text}]}`. Text: a header line, then the matching lines as untrusted text.
+
+**`get_log_insights`**: repeated errors and warnings grouped by signature ([services.md](services.md#log-insights)).
+
+| Input | Type | Notes |
+|---|---|---|
+| `hours` | integer 1–168 | Default 24 |
+| `compareHours` | integer 1–168 | The period before, for trends; default the same length |
+| `level` | enum | Default `warn` |
+| `plugin` | string | |
+| `limit` | integer 1–100 | Default 20 groups |
+
+Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`, `trend` (`new`, `rising`, `steady`, `falling`), `firstSeen`, `lastSeen`, `example` (untrusted).
+
+**`get_system_info`**: host load now: CPU (current, recent average and peak, temperature), memory (total, available, used percent), default interface traffic, host and Homebridge UI uptime, host clock and timezone. No inputs. A metric that fails is named in `errors`; CPU and memory are omitted, with a note, when the Homebridge UI is not collecting metrics.
+
+**`get_host_health`**: status (`ok`, `warn`, `critical`) for disk, memory, log size, mDNS advertiser and temperature, with trends from the recorder ([services.md](services.md#host-health)). No inputs.
+
+**`run_security_audit`**: findings with severity, evidence and fix ([services.md](services.md#security-audit)). Input `checkVulnerabilities` (boolean, default true; skips the npm lookups when false).
+
+## Resources
+
+| URI | Contents | Subscribable |
+|---|---|---|
+| `homebridge://status` | `{status, childBridges}`: Homebridge status and the child bridges, without pairing fields | yes |
+| `homebridge://accessories` | `[{uniqueId, serviceName, type, values}]` | yes |
+| `homebridge://logs/recent` | The last 200 log lines, masked, as untrusted text | yes |
+| `homebridge://alerts` | Active alerts | yes |
+| `homebridge://changes/recent` | The last 20 changes | no |
+
+**Templates** (listed with completions: substring match ignoring case, at most 50 values):
+
+| Template | Contents |
+|---|---|
+| `homebridge://accessory/{uniqueId}` | One accessory, as `get_accessory`; subscribable |
+| `homebridge://plugin/{+name}` | One installed plugin with its child bridges (scoped names allowed) |
+| `homebridge://child-bridge/{id}` | One child bridge with its health |
+| `homebridge://scene/{id}` | One scene |
+
+Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
+
+## Prompts
+
+Each returns one user message that walks the model through the task with the tools above.
+
+| Prompt | Arguments | Purpose |
+|---|---|---|
+| `diagnose-logs` | `focus` (optional: a plugin, device or symptom) | Find and explain problems in the log, using `get_log_insights` first and `search_logs` for detail |
+| `plan-upgrade` | `plugin` (optional; default every plugin with an update) | Plan updates with `check_upgrade`, ordered by risk, with rollback points |
+| `audit-config` | none | Review config.json with `validate_config` and explain each finding |
+| `troubleshoot-device` | `device` (required), `symptom` (optional) | Diagnose one accessory: its state, history, plugin, child bridge health and logs |
+| `nightly-health-check` | `hours` (optional, default 24) | Read-only report: status, child bridges, log insights, updates, backups, host health, alerts |
+| `scene-builder` | `description` (required), `room` (optional) | Turn a description into accessory values, try them with `set_accessories` (dry run first), then `save_scene`; never touches security accessories |
+| `security-review` | none | Run `run_security_audit`, explain each finding and propose fixes in order of risk |
+| `upgrade-node` | `version` (optional) | Walk through a Node.js upgrade: `get_node_status`, `check_upgrade`, plugin fixes first, then `upgrade_node` |

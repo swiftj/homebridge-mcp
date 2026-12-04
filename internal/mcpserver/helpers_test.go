@@ -35,8 +35,8 @@ func TestToolList(t *testing.T) {
 }
 
 func TestToolsAcceptExtraArguments(t *testing.T) {
-	// The reference's zod schemas strip unknown keys; refusing them would
-	// break clients that switch servers.
+	// Unknown arguments are ignored, not refused, so clients that send an
+	// extra optional argument keep working.
 	cs := connect(t, &fakeHomebridge{status: map[string]any{"status": "up"}})
 	res := call(t, cs, "get_homebridge_status", map[string]any{"unexpected": true})
 	if res.IsError {

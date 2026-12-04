@@ -48,7 +48,7 @@ func TestGetRecentLogs(t *testing.T) {
 			if strings.Contains(got, "partial") {
 				t.Errorf("partial first line kept in %q", got)
 			}
-			if tc.wantNote != strings.HasPrefix(got, "Log is large;") {
+			if tc.wantNote != strings.HasPrefix(got, "The log is longer than") {
 				t.Errorf("truncation note present = %v, want %v: %q", !tc.wantNote, tc.wantNote, got)
 			}
 			start := strings.Index(got, `<untrusted-data source="homebridge-log">`+"\n")

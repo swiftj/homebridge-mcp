@@ -190,7 +190,7 @@ func TestStaticTokenSentAndNotRefreshed(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: srv.URL, Token: "hbg_static_token_value"})
+	c, err := New(Config{URL: srv.URL, Token: "static_token_value"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestStaticTokenSentAndNotRefreshed(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized {
 		t.Fatalf("err = %v, want a 401 APIError", err)
 	}
-	if got := seen.Load(); got != "Bearer hbg_static_token_value" {
+	if got := seen.Load(); got != "Bearer static_token_value" {
 		t.Errorf("Authorization = %q", got)
 	}
 	if n := auths.Load(); n != 0 {
@@ -419,7 +419,7 @@ func TestTimeoutMessage(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	c, err := New(Config{URL: srv.URL, Token: "hbg_token_1234", Timeout: 50 * time.Millisecond})
+	c, err := New(Config{URL: srv.URL, Token: "fixed_token_1234", Timeout: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestTimeoutMessage(t *testing.T) {
 	// The caller's own cancellation is reported as such.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c2, _ := New(Config{URL: srv.URL, Token: "hbg_token_1234"})
+	c2, _ := New(Config{URL: srv.URL, Token: "fixed_token_1234"})
 	_, err = c2.Accessories(ctx)
 	if err == nil || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "cancelled (GET /api/accessories)") {
 		t.Errorf("cancelled: err = %v", err)
@@ -449,7 +449,7 @@ func TestTimeoutWhileStreamingBody(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
-	c, _ := New(Config{URL: srv.URL, Token: "hbg_token_1234", Timeout: 50 * time.Millisecond})
+	c, _ := New(Config{URL: srv.URL, Token: "fixed_token_1234", Timeout: 50 * time.Millisecond})
 	_, err := c.LogTail(context.Background(), 1024, false)
 	if err == nil || !strings.Contains(err.Error(), "no answer from Homebridge within 50ms (GET /api/platform-tools/hb-service/log/download)") {
 		t.Fatalf("err = %v", err)
@@ -728,7 +728,7 @@ func TestTransportWarning(t *testing.T) {
 }
 
 func TestNoSecretsInErrors(t *testing.T) {
-	const token = "hbg_very_secret_token"
+	const token = "very_secret_token"
 	// A UI that echoes everything it received into its error bodies.
 	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

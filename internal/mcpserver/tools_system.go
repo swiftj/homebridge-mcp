@@ -13,8 +13,8 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
 
-// systemParts are the four host metric routes, in the reference's order and
-// under the reference's names (the RAM route is reported as "memory").
+// systemParts are the four host metric routes and the names the summary
+// reports them under (the RAM route is reported as "memory").
 var systemParts = []struct {
 	name   string
 	metric hbui.SystemMetric
@@ -33,7 +33,7 @@ type systemInfo struct {
 }
 
 // fetchSystemInfo reads the four metrics concurrently. It fails only when all
-// four fail, with the first part's error, like the reference client.
+// four fail, with the first part's error.
 func fetchSystemInfo(ctx context.Context, hb Homebridge) (systemInfo, error) {
 	raws := make([]json.RawMessage, len(systemParts))
 	errs := make([]error, len(systemParts))
@@ -64,7 +64,7 @@ func fetchSystemInfo(ctx context.Context, hb Homebridge) (systemInfo, error) {
 	return info, nil
 }
 
-// The summary keeps the reference's field order; null fields are unknown.
+// systemSummary is the output of get_system_info; null fields are unknown.
 type systemSummary struct {
 	CPU     *cpuSummary       `json:"cpu,omitempty"`
 	Memory  *memorySummary    `json:"memory,omitempty"`
@@ -101,15 +101,14 @@ type uptimeSummary struct {
 	Timezone            any      `json:"timezone"`
 }
 
-const monitoringOffNote = "Server metrics monitoring is turned off in the Homebridge UI settings, so CPU and memory are not available."
+const monitoringOffNote = "CPU and memory figures are unavailable because the Homebridge UI is not collecting server metrics."
 
 const mebibyte = 1024 * 1024
 
-// summarizeSystemInfo condenses the UI's metrics as the reference's
-// summarizeSystemInfo does: the load and memory histories are summarized,
-// not returned. JavaScript semantics are kept where they matter: a part is
-// used only when truthy, a number only when it is a JSON number, and
-// "?? null" turns a missing field into null.
+// summarizeSystemInfo condenses the UI's metrics: the load and memory
+// histories are reduced to figures, not returned. A part is used only when it
+// is present and non-empty, a number only when it is a finite JSON number, and
+// a missing field becomes null.
 func summarizeSystemInfo(info systemInfo) (systemSummary, error) {
 	cpu, hasCPU := info.values["cpu"]
 	memory, hasMemory := info.values["memory"]
@@ -129,8 +128,8 @@ func summarizeSystemInfo(info systemInfo) (systemSummary, error) {
 	net := field(network, "net")
 	tm := field(uptime, "time")
 
-	// Glass UI answers zero load, no history and no memory when metrics
-	// monitoring is off.
+	// With metrics collection off, the UI answers no load history and a null
+	// memory object.
 	monitoringOff := hasMemory && memSet && mem == nil && len(history) == 0
 
 	var out systemSummary
@@ -208,19 +207,19 @@ func lookup(v any, key string) (value any, set bool) {
 	return value, set
 }
 
-// field is v?.[key] ?? null.
+// field is v[key] when v is an object, else nil.
 func field(v any, key string) any {
 	value, _ := lookup(v, key)
 	return value
 }
 
-// number is the reference's num(): a finite JSON number.
+// number reports whether v is a finite JSON number.
 func number(v any) (float64, bool) {
 	n, ok := v.(float64)
 	return n, ok && !math.IsNaN(n) && !math.IsInf(n, 0)
 }
 
-// truthy is JavaScript truthiness for decoded JSON.
+// truthy reports whether a decoded JSON value is present and non-empty.
 func truthy(v any) bool {
 	switch v := v.(type) {
 	case nil:
@@ -238,10 +237,10 @@ func truthy(v any) bool {
 
 func ptr[T any](v T) *T { return &v }
 
-// maxJSTime is the largest absolute time value a JavaScript Date holds.
+// maxJSTime bounds server times in milliseconds (±100,000,000 days).
 const maxJSTime = 8.64e15
 
-// isoTime is new Date(ms).toISOString().
+// isoTime formats epoch milliseconds as an ISO 8601 UTC time.
 func isoTime(ms float64) (string, error) {
 	ms = math.Trunc(ms)
 	if math.Abs(ms) > maxJSTime {
@@ -262,10 +261,11 @@ func registerSystemTools(s *mcp.Server, hb Homebridge) {
 	addTool(s, toolSpec{
 		Name:  "get_system_info",
 		Title: "Host system info",
-		Description: "Get the load of the machine running Homebridge: CPU load (now, recent average and peak) and temperature, memory total, available and used %, " +
-			"network throughput on the default interface, host and Homebridge UI uptime, and the server time. " +
-			"Use it to check whether the host is overloaded or short of memory; for Node.js, OS and paths use get_server_status. " +
-			"CPU and memory are missing when server metrics monitoring is turned off in the Homebridge UI.",
+		Description: "Report how busy the Homebridge host is: CPU load (current, recent average and peak) and temperature, " +
+			"memory (total, available, percent used), traffic on the default network interface, uptime of the host and of the Homebridge UI, " +
+			"and the host's clock and timezone. Use it to spot an overloaded or memory-starved host. " +
+			"For Node.js, OS and install paths call get_server_status instead. " +
+			"CPU and memory are omitted when the Homebridge UI is not collecting server metrics.",
 		Hints: readOnly,
 	}, handle("getting system info", func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		info, err := fetchSystemInfo(ctx, hb)

@@ -100,7 +100,6 @@ func TestMaskSecrets(t *testing.T) {
 		{"bearer too short", "Bearer abc", "Bearer abc"},
 		{"sk key", "key sk-ant-abcdefghijklmnop0123 used", "key " + R + " used"},
 		{"sk too short", "sk-short", "sk-short"},
-		{"hbg token", "using hbg_abcdef123456", "using " + R},
 		{"google key", "AIzaSyA1234567890abcdefghijklmnopqrstu", R},
 		{"jwt", "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk end", "jwt " + R + " end"},
 		{"not a word boundary", "xsk-abcdefghijklmnopqrstu", "xsk-abcdefghijklmnopqrstu"},

@@ -10,8 +10,8 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
 
-// accessoryFilter is the list_accessories filters, shared later by tools that
-// pick accessories the same way (accessory-select.ts in the reference).
+// accessoryFilter is the list_accessories filters, shared by every tool that
+// picks accessories the same way.
 type accessoryFilter struct {
 	Room                string `json:"room,omitempty"`
 	Type                string `json:"type,omitempty"`
@@ -22,18 +22,18 @@ type accessoryFilter struct {
 
 // accessoryFilterProperties are the JSON Schema properties of accessoryFilter.
 var accessoryFilterProperties = map[string]any{
-	"room":                described(stringSchema, "Filter by room name (case-insensitive)"),
-	"type":                described(stringSchema, "Filter by accessory type (e.g. 'Lightbulb', 'Switch', 'Thermostat')"),
-	"manufacturer":        described(stringSchema, "Filter by manufacturer (case-insensitive, contains match)"),
-	"excludeManufacturer": described(stringSchema, "Exclude accessories from this manufacturer (case-insensitive, contains match)"),
-	"name":                described(stringSchema, "Filter by service name (case-insensitive, contains match)"),
+	"room":                described(stringSchema, "Only accessories in the room with this exact name, ignoring case, as laid out in the Homebridge UI."),
+	"type":                described(stringSchema, "Only this service type, ignoring case, such as Lightbulb, Switch or Thermostat."),
+	"manufacturer":        described(stringSchema, "Only accessories whose manufacturer contains this text, ignoring case."),
+	"excludeManufacturer": described(stringSchema, "Leave out accessories whose manufacturer contains this text, ignoring case."),
+	"name":                described(stringSchema, "Only accessories whose service name contains this text, ignoring case."),
 }
 
 // uniqueIDProperty is the uniqueId argument of the accessory tools.
 var uniqueIDProperty = map[string]any{
 	"type":        "string",
 	"minLength":   1,
-	"description": "The unique identifier of the accessory",
+	"description": "The accessory's uniqueId, as list_accessories reports it.",
 }
 
 // selectAccessories fetches the accessories and applies f. Rooms come from
@@ -75,7 +75,7 @@ func selectAccessories(ctx context.Context, hb Homebridge, f accessoryFilter) (a
 			}
 		}
 		if matched == nil {
-			return nil, fmt.Sprintf("Room not found: \"%s\". Available rooms: %s", f.Room, strings.Join(names, ", ")), nil
+			return nil, fmt.Sprintf("No room named %q. Rooms: %s", f.Room, strings.Join(names, ", ")), nil
 		}
 		inRoom := make(map[string]bool, len(matched.Services))
 		for _, svc := range matched.Services {
@@ -219,10 +219,11 @@ func registerAccessoryTools(s *mcp.Server, hb Homebridge) {
 	addTool(s, toolSpec{
 		Name:  "list_accessories",
 		Title: "List accessories",
-		Description: "List Homebridge accessories (one entry per service) with uniqueId, serviceName, type, manufacturer, model and current values " +
-			"(On, Brightness, CurrentTemperature, ...). Filters combine; with none, every accessory is returned. An unknown room is an error that lists the rooms. " +
-			"Start here to find the uniqueId for get_accessory, set_accessory, set_accessories or get_accessory_history. " +
-			"get_cached_accessories shows Homebridge's on-disk cache instead of live state.",
+		Description: "List the live accessories, one entry per service, each with its uniqueId, service name, type, manufacturer, model " +
+			"and current values such as On, Brightness or CurrentTemperature. All given filters must match; without filters everything is listed. " +
+			"An unknown room is reported as an error naming the rooms that exist. " +
+			"The uniqueId found here is what get_accessory, set_accessory, set_accessories and get_accessory_history take. " +
+			"For Homebridge's on-disk accessory cache use get_cached_accessories.",
 		Hints:  readOnly,
 		Input:  objectSchema(accessoryFilterProperties),
 		Output: accessoryListSchema,
@@ -238,7 +239,8 @@ func registerAccessoryTools(s *mcp.Server, hb Homebridge) {
 		for _, a := range selected {
 			list.Accessories = append(list.Accessories, compactAccessory(a))
 		}
-		// The text block is the bare array, as in the reference.
+		// The text block is the bare array, the most compact form for clients
+		// that read text only.
 		res, err := structuredText(list.Accessories)
 		return res, list, err
 	}))
@@ -246,9 +248,10 @@ func registerAccessoryTools(s *mcp.Server, hb Homebridge) {
 	addTool(s, toolSpec{
 		Name:  "get_accessory",
 		Title: "Get accessory",
-		Description: "Get one accessory by uniqueId with every characteristic: its value, format, unit, min/max/step, valid values and whether it is writable, " +
-			"plus the accessory information (manufacturer, model, firmware). Read it before set_accessory to see which characteristicTypes and values it accepts. " +
-			"Use list_accessories first to find the uniqueId; an unknown uniqueId returns an error.",
+		Description: "Return one accessory in full: every characteristic with its current value, format, unit, range, step, " +
+			"allowed values and whether it can be written, plus manufacturer, model and firmware details. " +
+			"Call it before set_accessory to learn which characteristics and values the accessory accepts. " +
+			"Get the uniqueId from list_accessories; an unknown uniqueId is an error.",
 		Hints:  readOnly,
 		Input:  objectSchema(map[string]any{"uniqueId": uniqueIDProperty}, "uniqueId"),
 		Output: accessorySchema,

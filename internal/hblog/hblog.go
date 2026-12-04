@@ -1,11 +1,7 @@
 // Package hblog holds pure text helpers for the Homebridge log and other free
 // text that comes from Homebridge: stripping terminal escape codes, masking
 // credential-shaped text, splitting a log tail into lines, and parsing log
-// lines into timestamped, levelled entries.
-//
-// It is a port of the log handling in the homebridge-ai-kit reference server
-// (src/mcp/log-parse.ts, and redactText and stripAnsi from its ai-core
-// package). Nothing here does I/O.
+// lines into timestamped, levelled entries. Nothing here does I/O.
 package hblog
 
 import (
@@ -53,12 +49,11 @@ const secretKey = `[\w.-]*(?:password|passwd|passphrase|secret|token|api[-_]?key
 const secretValue = `[^\s"',;}&]+`
 
 // secretPair matches key: value, key=value and "key": "value" pairs whose key
-// names a secret. The reference uses a backreference so an opening quote must
-// be closed by the same quote; RE2 has none, so each quoting is spelled out:
-// key groups 1 (double-quoted), 2 (single-quoted), 3 (bare); separator group 4;
-// value groups 5 (double-quoted), 6 (single-quoted), 7 (bare). Alternatives
-// are tried in the same order the reference's optional quote is, so matches
-// are the same.
+// names a secret. An opening quote must be closed by the same quote; RE2 has
+// no backreferences, so each quoting is spelled out: key groups 1
+// (double-quoted), 2 (single-quoted), 3 (bare); separator group 4; value
+// groups 5 (double-quoted), 6 (single-quoted), 7 (bare). Quoted forms are
+// tried before bare ones.
 var secretPair = regexp.MustCompile(`(?i)(?:"(` + secretKey + `)"|'(` + secretKey + `)'|(` + secretKey + `))` +
 	`(\s*[:=]\s*)` +
 	`(?:"(` + secretValue + `)"|'(` + secretValue + `)'|(` + secretValue + `))`)
@@ -74,7 +69,6 @@ var authHeader = regexp.MustCompile(`\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
 // free text; each whole match is masked.
 var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`),                                      // OpenAI / Anthropic style keys
-	regexp.MustCompile(`\bhbg_[A-Za-z0-9_-]{8,}`),                                      // Homebridge Glass UI API tokens
 	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{30,}`),                                     // Google API keys
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), // JWTs
 }
@@ -83,7 +77,7 @@ var secretShapes = []*regexp.Regexp{
 // such as log lines or error messages. Values of secret-named keys (password,
 // token, apiKey, clientSecret, ...) become Redacted with the key, separator
 // and quotes kept; keys that count tokens (maxOutputTokens) are left alone.
-// Bearer and Basic credentials, sk-..., hbg_..., AIza... keys and JWTs are
+// Bearer and Basic credentials, sk-..., AIza... keys and JWTs are
 // masked wherever they appear.
 func MaskSecrets(s string) string {
 	s = maskPairs(s)
