@@ -9,6 +9,7 @@ import (
 
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
+	"github.com/swiftj/homebridge-mcp/internal/promtext"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 )
 
@@ -18,7 +19,7 @@ const historyDirName = "history"
 // startRecorder opens the history store and runs the recorder in the
 // background until ctx ends. The returned stop ends it and waits (up to 5
 // seconds) for its stop record.
-func startRecorder(ctx context.Context, s *settings, ui *hbui.Client, live *mcpserver.LiveHub, log *slog.Logger) (*recorder.Store, func(), error) {
+func startRecorder(ctx context.Context, s *settings, ui *hbui.Client, live *mcpserver.LiveHub, counters *promtext.Counters, log *slog.Logger) (*recorder.Store, func(), error) {
 	store, err := recorder.OpenStore(filepath.Join(s.dataDir, historyDirName), recorder.StoreOptions{Days: s.historyDays})
 	if err != nil {
 		return nil, nil, fmt.Errorf("recorder history: %w (set -data-dir to a directory this user can write, or -recorder=false)", err)
@@ -38,6 +39,7 @@ func startRecorder(ctx context.Context, s *settings, ui *hbui.Client, live *mcps
 		StoragePath: storage,
 		LogPath:     filepath.Join(storage, "homebridge.log"),
 		OnChange:    live.Notify,
+		OnPoll:      mcpserver.RecorderPollCounter(counters),
 		Logger:      log.With("component", "recorder"),
 	}
 	ctx, cancel := context.WithCancel(ctx)

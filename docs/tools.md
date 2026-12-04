@@ -486,7 +486,7 @@ Structured `{groups, from, to, previousFrom, lines, source, note}`; each group `
 | `homebridge://accessories` | `[{uniqueId, serviceName, type, values}]` | yes |
 | `homebridge://logs/recent` | The last 200 log lines, masked, as untrusted text | yes |
 | `homebridge://alerts` | Active alerts | yes |
-| `homebridge://changes/recent` | The last 20 changes | no |
+| `homebridge://changes/recent` | The last 20 changes, as `list_changes` shows them: `{total, changes}`; only with the change history | no |
 
 **Templates** (listed with completions: substring match ignoring case, at most 50 values):
 
@@ -494,12 +494,12 @@ Structured `{groups, from, to, previousFrom, lines, source, note}`; each group `
 |---|---|
 | `homebridge://accessory/{uniqueId}` | One accessory, as `get_accessory`; subscribable |
 | `homebridge://plugin/{+name}` | One installed plugin with its child bridges (scoped names allowed) |
-| `homebridge://child-bridge/{id}` | One child bridge; its health is added with the recorder. `{id}` is 12 hex digits, or the colon form with colons percent-encoded (`%3A`) as template expansion requires |
+| `homebridge://child-bridge/{id}` | One child bridge; while the recorder runs, `health` holds its restarts, crashes, crash loop and uptime as `get_child_bridge_health` reports them (null when the recorder has no events for it). `{id}` is 12 hex digits, or the colon form with colons percent-encoded (`%3A`) as template expansion requires |
 | `homebridge://scene/{id}` | One scene |
 
 Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
 
-**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. The scene template (with completions) is built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. The alerts resource is built and exists while the recorder (and so the watchdog) runs: `[{id, rule, subject, summary, severity, started, details, notified}]`. The changes resource is planned. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
+**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. The scene template (with completions) is built. Subscriptions are built and work while the recorder runs; the child-bridge template includes health while the recorder runs. The alerts resource is built and exists while the recorder (and so the watchdog) runs: `[{id, rule, subject, summary, severity, started, details, notified}]`. The changes resource is built and exists when the change history does (it is not subscribable). JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
 
 ## Prompts
 

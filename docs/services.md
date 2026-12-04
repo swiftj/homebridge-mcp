@@ -263,7 +263,12 @@ Optional (`-metrics`): `GET /metrics` on the HTTP listener, in Prometheus text f
 | `homebridge_mcp_jobs` | gauge | `kind`, `status`: jobs the runner keeps |
 | `homebridge_mcp_alerts_active` | gauge | `rule` |
 | `homebridge_mcp_scrape_ok` | gauge | 0 when a Homebridge UI call of the scrape failed |
+| `homebridge_child_bridge_restarts`, `homebridge_child_bridge_crashes` | gauge | `username`, `name`, `plugin`: restarts and crashes ([Child-bridge health](#child-bridge-health)) within the recorder's history, so they fall as old events age out; absent without the recorder |
+| `homebridge_child_bridge_crash_loop` | gauge | `username`, `name`, `plugin`: 1 while in a crash loop |
+| `homebridge_child_bridge_uptime_seconds` | gauge | `username`, `name`, `plugin`: since the last restart, or since the recorder first saw it up; absent when not up |
+| `homebridge_mcp_recorder_polls_total` | counter | `feed` (`accessories`, `status`, `child-bridges`, `log`), `outcome` (`ok`, `error`): REST polls while a live feed is down |
+| `homebridge_mcp_recorder_poll_seconds_total` | counter | `feed`: time spent in those polls |
 
-Planned: child bridge uptime, restart and crash counters, and the recorder's poll duration and errors.
+The child bridge metrics are read from the recorder's history at most once a minute, however often Prometheus scrapes.
 
 `/metrics` needs a token of any scope, behind the same bad-token throttling and origin check as `/mcp`, or none when `-metrics-public` is set, which needs a loopback `-host`. Metric labels carry accessory, room and plugin names.

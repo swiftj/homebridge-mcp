@@ -188,7 +188,7 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 		r := newRegistry(s, opts)
 		registerHomebridgeTools(r, hb)
 		registerPrompts(r)
-		registerResources(s, hb, opts.Scenes)
+		registerResources(r, hb)
 		if opts.Alerts != nil {
 			registerAlertsResource(s, opts.Alerts)
 		}

@@ -100,7 +100,7 @@ func serve(s *settings, stderr io.Writer) error {
 	)
 	if s.recorder {
 		live = mcpserver.NewLiveHub(log)
-		store, stopRecorder, err := startRecorder(ctx, s, ui, live, log)
+		store, stopRecorder, err := startRecorder(ctx, s, ui, live, counters, log)
 		if err != nil {
 			return err
 		}
@@ -181,6 +181,7 @@ func serve(s *settings, stderr io.Writer) error {
 	if s.metrics {
 		metrics = mcpserver.MetricsHandler(mcpserver.MetricsSource{
 			HB: ui, History: historyData, Jobs: jobRunner, Alerts: alerts, Counters: counters, Logger: log,
+			Requested: mcpserver.RequestedRestarts(history), HistoryDays: s.historyDays,
 		})
 	}
 	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{

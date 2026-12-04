@@ -198,8 +198,13 @@ func (r *recorder) pollFor(ctx context.Context, f *feed, st *feedState, d time.D
 
 func (r *recorder) pollOnce(ctx context.Context, f *feed, st *feedState) {
 	pctx, cancel := context.WithTimeout(ctx, r.opts.opTimeout)
+	start := time.Now()
 	err := f.poll(pctx)
+	took := time.Since(start)
 	cancel()
+	if r.cfg.OnPoll != nil && ctx.Err() == nil {
+		r.cfg.OnPoll(f.name, took, err)
+	}
 	if err == nil || ctx.Err() != nil {
 		st.lastErr = ""
 		return

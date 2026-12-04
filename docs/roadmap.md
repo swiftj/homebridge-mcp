@@ -67,7 +67,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - Notification channels and alert rules; the watchdog; `send_test_notification` and the channel, rule and alert tools; the alerts resource.
 - `get_log_insights`, `run_security_audit`.
 - Prometheus `/metrics`.
-- Still to do ([verification.md](verification.md) sections 9 to 11): send through each real service once (ntfy with its `Title` and `Tags` headers in RFC 2047 and a bearer token; Pushover's 1024-character limit and its error JSON; Telegram's 4096 limit, error `description` and a numeric `chat_id`; SMTP with STARTTLS and with implicit TLS on a real provider, PLAIN login and the "localhost" greeting, and how mail clients show the quoted-printable body), and read `GET /api/auth/settings` on the real Homebridge UI with the server's user. Planned metrics: child bridge uptime, restart and crash counters, recorder poll duration and errors.
+- Still to do ([verification.md](verification.md) sections 9 to 11): send through each real service once (ntfy with its `Title` and `Tags` headers in RFC 2047 and a bearer token; Pushover's 1024-character limit and its error JSON; Telegram's 4096 limit, error `description` and a numeric `chat_id`; SMTP with STARTTLS and with implicit TLS on a real provider, PLAIN login and the "localhost" greeting, and how mail clients show the quoted-printable body), and read `GET /api/auth/settings` on the real Homebridge UI with the server's user.
 
 ## 11. Prompts (done)
 

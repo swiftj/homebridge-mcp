@@ -8,12 +8,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/swiftj/homebridge-mcp/internal/auth"
+	"github.com/swiftj/homebridge-mcp/internal/changes"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
+	"github.com/swiftj/homebridge-mcp/internal/recorder"
 )
 
 // jsonOf is v as JSON text.
@@ -404,5 +407,66 @@ func TestCompletionFailure(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "connection refused") {
 		t.Errorf("completion failure = %v", err)
+	}
+}
+
+func TestChildBridgeTemplateHealth(t *testing.T) {
+	now := time.Now().UTC()
+	bridge := func(at time.Time, pid int) recorder.Record {
+		return event(at, recorder.EventChildBridge, "0E:4B:1A:22:9C:F1",
+			map[string]any{"status": "ok", "pid": float64(pid), "manuallyStopped": false, "name": "Hue", "plugin": "homebridge-hue"})
+	}
+	hist := memoryScanner{
+		event(now.Add(-2*time.Hour), recorder.EventRecorderStart, "", nil),
+		bridge(now.Add(-2*time.Hour), 100),
+		bridge(now.Add(-30*time.Minute), 200), // a crash
+	}
+	cs := connectHistory(t, resourceHomebridge(), hist, &memoryChanges{})
+
+	var got childBridgeWithHealth
+	readJSON(t, cs, "homebridge://child-bridge/0e4b1a229cf1", &got)
+	if got.Username == nil || *got.Username != "0E:4B:1A:22:9C:F1" || got.Health == nil ||
+		got.Health.CrashCount != 1 || got.Health.RestartCount != 1 || got.Health.Uptime == nil {
+		t.Fatalf("got = %+v health %+v", got, got.Health)
+	}
+
+	// A bridge the recorder has no events for has null health.
+	var raw map[string]any
+	readJSON(t, cs, "homebridge://child-bridge/AABBCCDDEE01", &raw)
+	if h, ok := raw["health"]; !ok || h != nil {
+		t.Errorf("health of an unrecorded bridge = %v (present %v)", h, ok)
+	}
+
+	// Without the recorder there is no health field.
+	raw = nil
+	readJSON(t, connect(t, resourceHomebridge()), "homebridge://child-bridge/0e4b1a229cf1", &raw)
+	if _, ok := raw["health"]; ok {
+		t.Errorf("health without the recorder: %v", raw)
+	}
+}
+
+func TestChangesResource(t *testing.T) {
+	history := &memoryChanges{}
+	now := time.Now().UTC()
+	for i := range 25 {
+		_, _ = history.Record(changes.Entry{Time: now.Add(time.Duration(i-30) * time.Minute), Tool: "restart_homebridge",
+			By: "laptop", Summary: fmt.Sprintf("change %d", i), Kind: changes.KindRestart}, nil)
+	}
+	cs := connectHistory(t, &fakeHomebridge{}, nil, history)
+	var got changeList
+	readJSON(t, cs, changesURI, &got)
+	if got.Total != 25 || len(got.Changes) != changesDefaultLimit || got.Changes[0].Summary != "change 24" || got.Changes[0].By != "laptop" {
+		t.Errorf("got total %d, %d changes, first %+v", got.Total, len(got.Changes), got.Changes[0])
+	}
+
+	// Without the change history the resource is not offered.
+	res, err := connect(t, &fakeHomebridge{}).ListResources(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res.Resources {
+		if r.URI == changesURI {
+			t.Error("changes resource offered without a change history")
+		}
 	}
 }

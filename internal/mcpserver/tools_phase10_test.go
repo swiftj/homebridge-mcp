@@ -208,7 +208,15 @@ func TestMetrics(t *testing.T) {
 	hist := memoryScanner{
 		{Time: now.Add(-2 * time.Minute), Kind: recorder.KindValue, ID: recorder.HostID, Type: "diskFree", Value: 5e9},
 		{Time: now.Add(-1 * time.Minute), Kind: recorder.KindValue, ID: recorder.HostID, Type: "diskFree", Value: 4e9},
+		event(now.Add(-3*time.Hour), recorder.EventRecorderStart, "", nil),
+		event(now.Add(-3*time.Hour), recorder.EventChildBridge, "0E:AA:BB:CC:DD:EE",
+			map[string]any{"status": "ok", "pid": float64(1), "name": "Hue", "plugin": "homebridge-hue"}),
+		event(now.Add(-time.Hour), recorder.EventChildBridge, "0E:AA:BB:CC:DD:EE",
+			map[string]any{"status": "ok", "pid": float64(2), "name": "Hue", "plugin": "homebridge-hue"}),
 	}
+	poll := RecorderPollCounter(counters)
+	poll("status", 1500*time.Millisecond, nil)
+	poll("status", 500*time.Millisecond, errors.New("down"))
 	alerts := fakeAlerts{all: []watchdog.Alert{{Rule: "low_disk"}}}
 	h := MetricsHandler(MetricsSource{HB: hb, History: hist, Counters: counters, Alerts: alerts})
 
@@ -228,6 +236,13 @@ func TestMetrics(t *testing.T) {
 		`homebridge_mcp_tool_calls_total{outcome="ok",tool="list_accessories"} 1`,
 		`homebridge_mcp_alerts_active{rule="low_disk"} 1`,
 		"homebridge_mcp_scrape_ok 1\n",
+		`homebridge_child_bridge_restarts{username="0E:AA:BB:CC:DD:EE",name="Hue",plugin="homebridge-hue"} 1`,
+		`homebridge_child_bridge_crashes{username="0E:AA:BB:CC:DD:EE",name="Hue",plugin="homebridge-hue"} 1`,
+		`homebridge_child_bridge_crash_loop{username="0E:AA:BB:CC:DD:EE",name="Hue",plugin="homebridge-hue"} 0`,
+		`homebridge_child_bridge_uptime_seconds{username="0E:AA:BB:CC:DD:EE",name="Hue",plugin="homebridge-hue"} 360`,
+		`homebridge_mcp_recorder_polls_total{feed="status",outcome="error"} 1`,
+		`homebridge_mcp_recorder_polls_total{feed="status",outcome="ok"} 1`,
+		`homebridge_mcp_recorder_poll_seconds_total{feed="status"} 2`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in\n%s", want, body)

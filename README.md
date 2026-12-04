@@ -37,6 +37,8 @@ dist/homebridge-mcp                          # MCP over stdio
 HOMEBRIDGE_MCP_TOKEN=change-me dist/homebridge-mcp -http   # http://127.0.0.1:8582/mcp
 ```
 
+Pushing a `v*` tag builds the static binaries for `linux/amd64`, `linux/arm64` and `darwin/arm64` and publishes them with `SHA256SUMS` as a GitHub release (`.github/workflows/release.yml`); every push and pull request runs the lint, tests and release builds (`ci.yml`).
+
 The server reaches the Homebridge UI at `HOMEBRIDGE_URL` (default `http://127.0.0.1:8581`) as the user in `HOMEBRIDGE_USERNAME` and `HOMEBRIDGE_PASSWORD`. HTTP mode requires `HOMEBRIDGE_MCP_TOKEN`; clients send it as `Authorization: Bearer <token>`. See [configuration](docs/configuration.md) for everything else.
 
 ## License

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/swiftj/homebridge-mcp/internal/jobs"
@@ -28,9 +30,61 @@ type MetricsSource struct {
 	Jobs     *jobs.Runner
 	Alerts   AlertSource
 	Counters *promtext.Counters
-	Logger   *slog.Logger
+	// Requested tells restarts asked for through this server from crashes
+	// (RequestedRestarts); HistoryDays is the recorder's window (default 7).
+	Requested   recorder.Requested
+	HistoryDays int
+	Logger      *slog.Logger
 	// now replaces time.Now in tests.
 	now func() time.Time
+}
+
+// Recorder poll counters, filled by RecorderPollCounter.
+const (
+	MetricRecorderPolls       = "homebridge_mcp_recorder_polls_total"
+	MetricRecorderPollSeconds = "homebridge_mcp_recorder_poll_seconds_total"
+)
+
+// RecorderPollCounter is a recorder.Config.OnPoll that counts polls by feed
+// and outcome, and their time, into c.
+func RecorderPollCounter(c *promtext.Counters) func(feed string, took time.Duration, err error) {
+	return func(feed string, took time.Duration, err error) {
+		outcome := "ok"
+		if err != nil {
+			outcome = "error"
+		}
+		c.Inc(MetricRecorderPolls, promtext.Label{Name: "feed", Value: feed}, promtext.Label{Name: "outcome", Value: outcome})
+		c.Add(MetricRecorderPollSeconds, took.Seconds(), promtext.Label{Name: "feed", Value: feed})
+	}
+}
+
+// bridgeHealthTTL is how long one reading of child bridge health from the
+// recorder's history serves scrapes, so frequent scrapes do not rescan it.
+const bridgeHealthTTL = time.Minute
+
+// bridgeHealthCache holds the last reading of child bridge health.
+type bridgeHealthCache struct {
+	mu     sync.Mutex
+	at     time.Time
+	health []recorder.BridgeHealth
+}
+
+func (c *bridgeHealthCache) get(src MetricsSource, now time.Time) ([]recorder.BridgeHealth, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && now.Sub(c.at) < bridgeHealthTTL && !now.Before(c.at) {
+		return c.health, nil
+	}
+	days := src.HistoryDays
+	if days <= 0 {
+		days = 7
+	}
+	h, err := recorder.ChildBridgeHealth(src.History, now.Add(-time.Duration(days)*24*time.Hour), now, now, src.Requested)
+	if err != nil {
+		return nil, err
+	}
+	c.at, c.health = now, h
+	return h, nil
 }
 
 // MetricsHandler serves the metrics of src in Prometheus text format. It
@@ -42,6 +96,7 @@ func MetricsHandler(src MetricsSource) http.Handler {
 	if src.now == nil {
 		src.now = time.Now
 	}
+	cache := &bridgeHealthCache{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -51,7 +106,7 @@ func MetricsHandler(src MetricsSource) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), metricsTimeout)
 		defer cancel()
 		var buf bytes.Buffer
-		if err := writeMetrics(ctx, &buf, src); err != nil {
+		if err := writeMetrics(ctx, &buf, src, cache); err != nil {
 			src.Logger.Error("writing metrics", "err", err)
 			http.Error(w, "metrics failed", http.StatusInternalServerError)
 			return
@@ -69,7 +124,7 @@ func boolGauge(b bool) float64 {
 	return 0
 }
 
-func writeMetrics(ctx context.Context, buf *bytes.Buffer, src MetricsSource) error {
+func writeMetrics(ctx context.Context, buf *bytes.Buffer, src MetricsSource, cache *bridgeHealthCache) error {
 	pw := promtext.NewWriter(buf)
 	l := func(name, value string) promtext.Label { return promtext.Label{Name: name, Value: value} }
 	scrapeOK := 1.0
@@ -139,6 +194,7 @@ func writeMetrics(ctx context.Context, buf *bytes.Buffer, src MetricsSource) err
 				pw.Sample(m.name, nil, v)
 			}
 		}
+		writeBridgeHealth(pw, src, cache)
 	}
 
 	// Server internals.
@@ -146,6 +202,17 @@ func writeMetrics(ctx context.Context, buf *bytes.Buffer, src MetricsSource) err
 		pw.Family(MetricToolCalls, "Tool calls by tool and outcome (ok, error, failed).", promtext.Counter)
 		for _, c := range src.Counters.Snapshot(MetricToolCalls) {
 			pw.Sample(MetricToolCalls, c.Labels, c.Value)
+		}
+		for _, f := range []struct{ name, help string }{
+			{MetricRecorderPolls, "REST polls of the recorder's feeds (while a live feed is down), by feed and outcome (ok, error)."},
+			{MetricRecorderPollSeconds, "Time spent in the recorder's REST polls, by feed."},
+		} {
+			if vals := src.Counters.Snapshot(f.name); len(vals) > 0 {
+				pw.Family(f.name, f.help, promtext.Counter)
+				for _, c := range vals {
+					pw.Sample(f.name, c.Labels, c.Value)
+				}
+			}
 		}
 	}
 	if src.Jobs != nil {
@@ -189,6 +256,49 @@ func writeMetrics(ctx context.Context, buf *bytes.Buffer, src MetricsSource) err
 	pw.Family("homebridge_mcp_scrape_ok", "Whether every Homebridge UI call of this scrape succeeded.", promtext.Gauge)
 	pw.Sample("homebridge_mcp_scrape_ok", nil, scrapeOK)
 	return pw.Err()
+}
+
+// writeBridgeHealth writes each child bridge's restarts, crashes, crash
+// loop and uptime over the recorder's history. A failed read is logged and
+// leaves them out.
+func writeBridgeHealth(pw *promtext.Writer, src MetricsSource, cache *bridgeHealthCache) {
+	now := src.now()
+	health, err := cache.get(src, now)
+	if err != nil {
+		src.Logger.Warn("metrics: reading child bridge health", "err", err)
+		return
+	}
+	if len(health) == 0 {
+		return
+	}
+	labels := func(h recorder.BridgeHealth) []promtext.Label {
+		return []promtext.Label{{Name: "username", Value: h.Username}, {Name: "name", Value: h.Name}, {Name: "plugin", Value: h.Plugin}}
+	}
+	for _, m := range []struct {
+		name, help string
+		value      func(recorder.BridgeHealth) (float64, bool)
+	}{
+		{"homebridge_child_bridge_restarts", "Restarts of each child bridge within the recorder's history.",
+			func(h recorder.BridgeHealth) (float64, bool) { return float64(h.RestartCount), true }},
+		{"homebridge_child_bridge_crashes", "Restarts of each child bridge within the recorder's history that were not requested and not preceded by a manual stop.",
+			func(h recorder.BridgeHealth) (float64, bool) { return float64(h.CrashCount), true }},
+		{"homebridge_child_bridge_crash_loop", "Whether a child bridge is in a crash loop (1) or not (0).",
+			func(h recorder.BridgeHealth) (float64, bool) { return boolGauge(h.CrashLoop), true }},
+		{"homebridge_child_bridge_uptime_seconds", "Seconds since a child bridge last (re)started, or was first seen up by the recorder; absent when it is not up.",
+			func(h recorder.BridgeHealth) (float64, bool) {
+				if h.UpSince == nil {
+					return 0, false
+				}
+				return math.Max(0, math.Round(now.Sub(*h.UpSince).Seconds())), true
+			}},
+	} {
+		pw.Family(m.name, m.help, promtext.Gauge)
+		for _, h := range health {
+			if v, ok := m.value(h); ok {
+				pw.Sample(m.name, labels(h), v)
+			}
+		}
+	}
 }
 
 // metricValue is a characteristic value as a number: numbers as they are,

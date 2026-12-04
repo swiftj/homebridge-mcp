@@ -60,6 +60,19 @@ var changeSummarySchema = objectSchema(map[string]any{
 	"summary": stringSchema, "undoable": map[string]any{"type": "boolean"}, "undoneBy": nullableStringSchema,
 })
 
+// summarizeChanges is entries as list_changes shows them.
+func summarizeChanges(entries []changes.Entry) []changeSummary {
+	out := make([]changeSummary, 0, len(entries))
+	for _, e := range entries {
+		s := changeSummary{ID: e.ID, Time: e.Time, Tool: e.Tool, By: e.By, Summary: e.Summary, Undoable: e.Undoable && e.UndoneBy == ""}
+		if e.UndoneBy != "" {
+			s.UndoneBy = &e.UndoneBy
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 var errNoHistory = errors.New("the change history is not available in this server")
 
 func registerChangeTools(r *registry, hb Homebridge) {
@@ -105,14 +118,7 @@ func registerChangeTools(r *registry, hb Homebridge) {
 		if err != nil {
 			return nil, changeList{}, err
 		}
-		out := changeList{Total: total, Changes: make([]changeSummary, 0, len(entries))}
-		for _, e := range entries {
-			s := changeSummary{ID: e.ID, Time: e.Time, Tool: e.Tool, By: e.By, Summary: e.Summary, Undoable: e.Undoable && e.UndoneBy == ""}
-			if e.UndoneBy != "" {
-				s.UndoneBy = &e.UndoneBy
-			}
-			out.Changes = append(out.Changes, s)
-		}
+		out := changeList{Total: total, Changes: summarizeChanges(entries)}
 		res, err := untrustedJSON("changes", out)
 		return res, out, err
 	}))

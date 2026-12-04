@@ -79,7 +79,11 @@ type Config struct {
 	// OnChange is called (from the recorder's goroutines, never blocking
 	// for long) for each change live resources care about. May be nil.
 	OnChange func(Change)
-	Logger   *slog.Logger
+	// OnPoll is called after each REST poll of a feed (accessories,
+	// status, child-bridges, log) with how long it took and its error;
+	// not for polls cut short by the end of ctx. May be nil.
+	OnPoll func(feed string, took time.Duration, err error)
+	Logger *slog.Logger
 	// Now replaces time.Now in tests.
 	Now func() time.Time
 }

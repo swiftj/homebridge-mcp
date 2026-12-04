@@ -353,6 +353,41 @@ func requestedFrom(log ChangeLog, since time.Time) (recorder.Requested, error) {
 	}, nil
 }
 
+// childBridgeHealth is the health of every child bridge over the recorder's
+// history, or of the one whose normalized username is want.
+func (r *registry) childBridgeHealth(want string) (bridgeHealthOutput, error) {
+	now := r.now().UTC()
+	from := now.Add(-time.Duration(r.historyDays()) * 24 * time.Hour)
+	health, err := recorder.ChildBridgeHealth(r.opts.History, from, now, now, r.requestedRestarts(from.Add(-time.Hour)))
+	if err != nil {
+		return bridgeHealthOutput{}, fmt.Errorf("reading the recorder's history: %w", err)
+	}
+	out := bridgeHealthOutput{
+		From: historyTime(from), To: historyTime(now),
+		CrashLoop: crashLoopRule{Crashes: recorder.CrashLoopCount, WindowMinutes: int(recorder.CrashLoopWindow / time.Minute)},
+		Bridges:   []bridgeHealthOut{}, Coverage: r.coverage(from, now),
+	}
+	for _, h := range health {
+		if n, _ := normalizeDeviceID(h.Username); want != "" && n != want {
+			continue
+		}
+		b := bridgeHealthOut{
+			Username: h.Username, Name: h.Name, Plugin: h.Plugin, Status: h.Status, PID: h.PID,
+			UpSince: historyTimePtr(h.UpSince), RestartCount: h.RestartCount, CrashCount: h.CrashCount,
+			RecentCrashes: make([]string, 0, len(h.RecentCrashes)), LastCrashAt: historyTimePtr(h.LastCrashAt),
+			CrashLoop: h.CrashLoop, ManuallyStopped: h.ManuallyStopped,
+		}
+		if h.UpSince != nil {
+			b.Uptime = ptr(math.Round(now.Sub(*h.UpSince).Seconds()))
+		}
+		for _, c := range h.RecentCrashes {
+			b.RecentCrashes = append(b.RecentCrashes, historyTime(c))
+		}
+		out.Bridges = append(out.Bridges, b)
+	}
+	return out, nil
+}
+
 // ── get_host_health ─────────────────────────────────────────────────
 
 // Host health thresholds (docs/services.md, Host health).
@@ -755,34 +790,9 @@ func registerHistoryTools(r *registry, hb Homebridge) {
 			}
 			want = n
 		}
-		now := r.now().UTC()
-		from := now.Add(-time.Duration(r.historyDays()) * 24 * time.Hour)
-		health, err := recorder.ChildBridgeHealth(r.opts.History, from, now, now, r.requestedRestarts(from.Add(-time.Hour)))
+		out, err := r.childBridgeHealth(want)
 		if err != nil {
-			return nil, bridgeHealthOutput{}, fmt.Errorf("reading the recorder's history: %w", err)
-		}
-		out := bridgeHealthOutput{
-			From: historyTime(from), To: historyTime(now),
-			CrashLoop: crashLoopRule{Crashes: recorder.CrashLoopCount, WindowMinutes: int(recorder.CrashLoopWindow / time.Minute)},
-			Bridges:   []bridgeHealthOut{}, Coverage: r.coverage(from, now),
-		}
-		for _, h := range health {
-			if n, _ := normalizeDeviceID(h.Username); want != "" && n != want {
-				continue
-			}
-			b := bridgeHealthOut{
-				Username: h.Username, Name: h.Name, Plugin: h.Plugin, Status: h.Status, PID: h.PID,
-				UpSince: historyTimePtr(h.UpSince), RestartCount: h.RestartCount, CrashCount: h.CrashCount,
-				RecentCrashes: make([]string, 0, len(h.RecentCrashes)), LastCrashAt: historyTimePtr(h.LastCrashAt),
-				CrashLoop: h.CrashLoop, ManuallyStopped: h.ManuallyStopped,
-			}
-			if h.UpSince != nil {
-				b.Uptime = ptr(math.Round(now.Sub(*h.UpSince).Seconds()))
-			}
-			for _, c := range h.RecentCrashes {
-				b.RecentCrashes = append(b.RecentCrashes, historyTime(c))
-			}
-			out.Bridges = append(out.Bridges, b)
+			return nil, bridgeHealthOutput{}, err
 		}
 		if len(out.Bridges) == 0 {
 			if want != "" {

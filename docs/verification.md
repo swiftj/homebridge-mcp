@@ -216,7 +216,7 @@ For each channel, run `set_notification_channel {channel, settings, sendTest: tr
   curl -s -H "Authorization: Bearer <token>" https://<host>:8582/metrics | head
   ```
 
-  Expected: 401 without the token, and the metrics with it. Add a scrape job to Prometheus with the token. Expected: the target is up, and the values match `get_status`.
+  Expected: 401 without the token, and the metrics with it. Add a scrape job to Prometheus with the token. Expected: the target is up, and the values match `get_status`. After restarting a child bridge with `restart_child_bridge`, `homebridge_child_bridge_restarts` goes up within a minute and `homebridge_child_bridge_crashes` does not; after killing its process by hand, both go up.
 
 ## Recording the results
 

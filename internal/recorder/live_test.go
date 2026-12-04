@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -213,6 +214,36 @@ func TestRunNoDialerPolls(t *testing.T) {
 	}
 	h.src.setStatus("down")
 	waitFor(t, "polled status", func() bool { return len(h.store.events(EventHomebridgeStatus)) == 2 })
+}
+
+func TestRunOnPoll(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Dial = nil
+	var mu sync.Mutex
+	polls := map[string]int{}
+	failed := map[string]int{}
+	h.cfg.OnPoll = func(feed string, took time.Duration, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if took < 0 {
+			t.Errorf("%s took %v", feed, took)
+		}
+		polls[feed]++
+		if err != nil {
+			failed[feed]++
+		}
+	}
+	h.start() // no status set: its polls fail
+	waitFor(t, "every feed polled", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return polls["accessories"] > 0 && polls["status"] > 0 && polls["child-bridges"] > 0 && polls["log"] > 0
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if failed["status"] == 0 || failed["accessories"] != 0 {
+		t.Errorf("failed = %v", failed)
+	}
 }
 
 func TestRunStatusFeed(t *testing.T) {
