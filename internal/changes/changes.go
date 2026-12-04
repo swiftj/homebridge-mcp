@@ -41,6 +41,8 @@ const (
 	KindCache       Kind = "cache"        // cached accessories removed
 	KindBackup      Kind = "backup"       // an instance backup created
 	KindScene       Kind = "scene"        // a scene saved, replaced or deleted (undoable)
+	KindPlugin      Kind = "plugin"       // a plugin installed, updated or uninstalled
+	KindRestore     Kind = "restore"      // an instance backup restored
 )
 
 // Entry is one change.
