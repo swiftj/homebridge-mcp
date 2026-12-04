@@ -514,11 +514,14 @@ func TestPathEscaping(t *testing.T) {
 
 func TestSystemMetric(t *testing.T) {
 	_, srv := newFakeUI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/status/ram" {
+		switch r.URL.Path {
+		case "/api/status/ram":
+			writeJSON(w, map[string]any{"mem": map[string]any{"total": 1024}})
+		case "/api/status/homebridge-version":
+			writeJSON(w, map[string]any{"name": "homebridge", "installedVersion": "1.8.4"})
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		writeJSON(w, map[string]any{"mem": map[string]any{"total": 1024}})
 	}))
 	c := loginClient(t, srv)
 	raw, err := c.SystemMetric(context.Background(), MetricRAM)
@@ -527,6 +530,10 @@ func TestSystemMetric(t *testing.T) {
 	}
 	if !json.Valid(raw) || !strings.Contains(string(raw), `"total":1024`) {
 		t.Errorf("raw = %s", raw)
+	}
+	raw, err = c.SystemMetric(context.Background(), MetricHomebridgeVersion)
+	if err != nil || !strings.Contains(string(raw), `"installedVersion":"1.8.4"`) {
+		t.Errorf("homebridge-version = %s, %v", raw, err)
 	}
 	if _, err := c.SystemMetric(context.Background(), "../auth/login"); err == nil {
 		t.Error("unknown metric accepted")

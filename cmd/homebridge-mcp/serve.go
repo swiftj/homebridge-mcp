@@ -22,7 +22,10 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/changes"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
+	"github.com/swiftj/homebridge-mcp/internal/hostnpm"
+	"github.com/swiftj/homebridge-mcp/internal/jobs"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
+	"github.com/swiftj/homebridge-mcp/internal/npm"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/scenes"
 	"github.com/swiftj/homebridge-mcp/internal/uitoken"
@@ -58,6 +61,17 @@ func serve(s *settings, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("scenes: %w (fix or move the file, or set -data-dir to a directory this user can write)", err)
 	}
+	jobRunner, err := jobs.Open(filepath.Join(s.dataDir, "jobs"), jobs.Options{})
+	if err != nil {
+		return fmt.Errorf("jobs: %w (set -data-dir to a directory this user can write)", err)
+	}
+	// A running job is cut off at exit and marked failed; give one that is
+	// finishing a moment to record its end.
+	defer jobRunner.Close(5 * time.Second)
+	var fallback mcpserver.PluginFallback
+	if len(s.helper) > 0 {
+		fallback = &hostnpm.Fallback{Helper: s.helper}
+	}
 	reserved := reservedPorts(s)
 
 	var (
@@ -77,18 +91,21 @@ func serve(s *settings, stderr io.Writer) error {
 
 	options := func(p auth.Principal) mcpserver.Options {
 		return mcpserver.Options{
-			Principal:     p,
-			ReadOnly:      s.readOnly,
-			AllowSecrets:  s.allowSecrets,
-			Elicitation:   s.elicitation,
-			Audit:         auditLog,
-			Logger:        log,
-			Changes:       history,
-			ReservedPorts: reserved,
-			History:       historyData,
-			HistoryDays:   s.historyDays,
-			Live:          live,
-			Scenes:        sceneStore,
+			Principal:      p,
+			ReadOnly:       s.readOnly,
+			AllowSecrets:   s.allowSecrets,
+			Elicitation:    s.elicitation,
+			Audit:          auditLog,
+			Logger:         log,
+			Changes:        history,
+			ReservedPorts:  reserved,
+			History:        historyData,
+			HistoryDays:    s.historyDays,
+			Live:           live,
+			Scenes:         sceneStore,
+			Jobs:           jobRunner,
+			NPM:            &npm.Client{},
+			PluginFallback: fallback,
 		}
 	}
 

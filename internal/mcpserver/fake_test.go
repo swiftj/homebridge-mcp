@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +79,12 @@ type fakeHomebridge struct {
 	restartAnswer map[string]any
 	affected      json.RawMessage
 
+	// Phase 8 (fake_jobs_test.go). pluginOp answers PluginOperation (nil
+	// succeeds and updates plugins); statusFunc, when set, answers
+	// HomebridgeStatus.
+	pluginOp   func(op, name, version string, out io.Writer) error
+	statusFunc func() map[string]any
+
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -98,6 +106,9 @@ func (f *fakeHomebridge) called(name string) int {
 
 func (f *fakeHomebridge) HomebridgeStatus(context.Context) (map[string]any, error) {
 	f.record("HomebridgeStatus")
+	if f.statusFunc != nil {
+		return f.statusFunc(), nil
+	}
 	return f.status, f.statusErr
 }
 
@@ -301,7 +312,9 @@ func (f *fakeHomebridge) InstanceBackups(context.Context) ([]map[string]any, err
 
 func (f *fakeHomebridge) Plugins(context.Context) ([]map[string]any, error) {
 	f.record("Plugins")
-	return f.plugins, f.pluginsErr
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.plugins), f.pluginsErr
 }
 
 func (f *fakeHomebridge) SearchPlugins(_ context.Context, query string) ([]map[string]any, error) {

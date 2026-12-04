@@ -48,7 +48,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 
 `list_scenes`, `run_scene`, `save_scene`, `delete_scene`, the scene resource.
 
-## 8. Plugins
+## 8. Plugins (done)
 
 - Job runner, job records, `get_job`, `list_jobs`, `get_plugin_job`.
 - Plugin trust signals and `get_plugin_trust`.

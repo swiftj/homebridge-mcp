@@ -5,11 +5,13 @@ import (
 	"context"
 	"log/slog"
 	"runtime"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
+	"github.com/swiftj/homebridge-mcp/internal/jobs"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/scenes"
 )
@@ -64,6 +66,22 @@ type Options struct {
 	// Scenes is the scene store, shared by every session. Nil leaves out
 	// the scene tools and the scene resource.
 	Scenes *scenes.Store
+	// Jobs is the job runner, shared by every session. Nil leaves out the
+	// plugin install, update and uninstall tools, restore_backup and the
+	// job tools.
+	Jobs *jobs.Runner
+	// NPM is the npm registry and GitHub client for preflight, trust and
+	// upgrade checks. Nil leaves out those checks' tools and the plugin
+	// change tools.
+	NPM NPMSource
+	// PluginFallback runs npm on the host when the Homebridge UI is
+	// unreachable. Nil means no fallback.
+	PluginFallback PluginFallback
+	// Settle, HealthPoll and JobWait tune plugin jobs: how long the health
+	// watch after a restart lasts (2 minutes), how often it polls (5 s),
+	// and the longest a tool waits for its job (120 s). Zero means the
+	// default; tests shorten them.
+	Settle, HealthPoll, JobWait time.Duration
 }
 
 // scope is the session's effective scope.

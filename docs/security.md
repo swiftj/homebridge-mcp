@@ -121,4 +121,4 @@ Every tool that changes configuration or software:
 
 ## Outbound network
 
-The server contacts only: the Homebridge UI; the npm registry and its advisory endpoint (plugin search, trust signals, vulnerability checks); the official Node.js distribution site (Node.js upgrades); and notification channels the admin configured. Tools that reach the internet are annotated `openWorldHint: true`.
+The server contacts only: the Homebridge UI; the npm registry, its download counts (`api.npmjs.org`) and its advisory endpoint (plugin search, trust signals, vulnerability checks); GitHub (`api.github.com` for a plugin repository's open issues, `raw.githubusercontent.com` for its CHANGELOG.md in the preflight's breaking-change check), only for repositories a plugin's npm record names; the official Node.js distribution site (Node.js upgrades); and notification channels the admin configured. Tools that reach the internet are annotated `openWorldHint: true`.

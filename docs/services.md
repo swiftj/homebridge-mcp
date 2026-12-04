@@ -61,12 +61,14 @@ A scene is a named list of characteristic writes, kept in `scenes.json` and mana
 
 Operations that outlast a tool call run as jobs: plugin install, update and uninstall; Homebridge update; Node.js upgrade and rollback; native module rebuilds.
 
-- Starting one returns within a bounded wait (30 seconds by default, `waitSeconds` on the tool). If the job finishes in that time the result is final; otherwise the result carries a job id for `get_plugin_job` (plugin jobs) or `get_job` (any job).
+- Starting one waits for it up to 120 seconds (`wait`, default true). If the job finishes in that time the result is final; otherwise the result carries a job id for `get_plugin_job` (plugin jobs) or `get_job` (any job). The job goes on either way: it belongs to the server, not to the call.
 - One software-changing job runs at a time. A second request while one runs is refused with the running job's id, not queued: two concurrent npm operations on the same install are unsafe.
 - A job records its kind, arguments, status (`running`, `succeeded`, `failed`, `rolled_back`), start and end times, the change-history entry it produced, and its output. Output is masked for credentials and capped at the last 256 KiB.
 - **Plugin and Homebridge jobs go through the Homebridge UI**, the same way its plugin page does, so the UI stays accurate and its own npm handling (install path, flags, bundles) is reused. The UI does this over socket.io, not REST: namespace `/plugins`, events `install`, `update`, `uninstall` and `homebridge-update`, with output streamed as `stdout` events and the outcome in the acknowledgement. The UI gives no job id and loses the outcome if the connection drops, so the job runner keeps the connection open for the whole operation and is the job tracker. The UI runs one package operation at a time and stops one after 30 minutes.
 - The Homebridge UI also has a REST update route, but it restarts Homebridge on its own as soon as the update finishes. The job runner does not use it, because restarting and checking health are part of its own sequence.
-- **Fallback.** When the Homebridge UI is unreachable, plugin jobs run npm on the host through the privileged helper ([configuration.md](configuration.md#privileged-operations)), the way the UI would: as the Homebridge service user, in the Homebridge storage directory.
+- **Fallback.** When the Homebridge UI cannot be reached at all, plugin jobs run npm on the host through the privileged helper ([configuration.md](configuration.md#privileged-operations)), the way the UI would: as the Homebridge service user, in the Homebridge storage directory. Only the official apt package layout is supported. It is not used when the UI refused or failed the operation, or when the connection dropped mid-operation (the UI may still be running it). Nothing is restarted after a fallback change, since restarts go through the UI; the note says so.
+- **Restarts.** After an install or update, a plugin with no config block restarts nothing (it does nothing until configured). A plugin whose blocks all run in child bridges restarts just those child bridges; otherwise Homebridge restarts. Uninstall restarts nothing. Each restart is recorded in the change history with the job id, so the recorder does not count it as a crash.
+- **Health watch.** For the settling period the job polls Homebridge's status and the plugin's child bridges (every 5 seconds). It fails when Homebridge is not `up` at the end, when a child bridge of the plugin changes process 3 or more times (a crash loop) or is not `ok` at the end, or when the plugin logged more new error lines since the change than were in the log before it. Plugin lines are those whose prefix is the plugin's alias or one of its child bridges' names, or that name the package.
 - **socket.io client.** The Homebridge UI speaks socket.io 4 (Engine.IO v4) and allows HTTP long-polling. The server implements the small part of that protocol it needs (connect to a namespace, authenticate in the handshake, emit with acknowledgement, receive events) over long-polling, using only the Go standard library.
 - Job records survive a restart of this server. A job that was running when the server stopped is marked failed with the reason.
 
@@ -109,7 +111,9 @@ The preflight returns a verdict: `ok`, `warn` (proceed, with the reasons) or `bl
 2. Perform the change as a job.
 3. Restart what is needed (the child bridge for a plugin that runs in one, otherwise Homebridge).
 4. Watch health for a settling period (2 minutes by default): Homebridge must reach `up`, affected child bridges must not crash-loop, and the plugin must not log errors at startup above its previous rate.
-5. If health fails and rollback was requested (`autoRollback`, default true), restore the previous version and config, restart, and mark the job `rolled_back` with the reason. An alert is sent either way.
+5. If health fails and rollback was requested (`autoRollback`, default true), restore the previous version (a new install is uninstalled), restart, and mark the job `rolled_back` with the reason. Plugin changes do not change the config, so there is none to put back. Without `autoRollback` the job fails and its error says how to roll back. An alert is sent either way (from phase 10).
+
+For plugins, step 1 records the versions in the job; the config is not touched, so no config backup is taken. `restore_backup` takes a new instance backup first instead.
 
 ## Config validation
 

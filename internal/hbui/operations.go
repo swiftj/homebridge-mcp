@@ -2,8 +2,17 @@ package hbui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/swiftj/homebridge-mcp/internal/hblog"
+	"github.com/swiftj/homebridge-mcp/internal/socketio"
 )
 
 // Package operations of the Homebridge UI. They run over socket.io, not
@@ -59,7 +68,23 @@ func (e *OperationError) Error() string {
 // *OperationError; a connection lost before the acknowledgement wraps
 // ErrOutcomeUnknown. The socket is closed before returning.
 func (c *Client) PluginOperation(ctx context.Context, op, name, version string, out io.Writer) error {
-	panic("not implemented")
+	switch op {
+	case PluginInstall, PluginUpdate:
+		if version != "" && !versionRE.MatchString(version) {
+			return fmt.Errorf("hbui: %q is not a plain version or dist-tag", version)
+		}
+	case PluginUninstall:
+		if version != "" {
+			return errors.New("hbui: uninstall takes no version")
+		}
+	default:
+		return fmt.Errorf("hbui: unknown plugin operation %q", op)
+	}
+	if !ValidPluginName(name) {
+		return fmt.Errorf("hbui: %q is not a valid plugin name", name)
+	}
+	payload := pluginPayload{Name: name, Version: version, TermCols: termCols, TermRows: termRows}
+	return c.socketOperation(ctx, op, "/plugins", op, []any{payload}, out)
 }
 
 // RestoreBackup restores the instance backup backupID: it asks the UI to
@@ -69,11 +94,164 @@ func (c *Client) PluginOperation(ctx context.Context, op, name, version string, 
 // acknowledgement, with the same errors as PluginOperation. It does not
 // restart; call RestartAfterRestore.
 func (c *Client) RestoreBackup(ctx context.Context, backupID string, out io.Writer) error {
-	panic("not implemented")
+	// All dots ("." or "..") would name another path once normalised.
+	if !backupIDRE.MatchString(backupID) || strings.Trim(backupID, ".") == "" {
+		return fmt.Errorf("hbui: %q is not an instance backup id", backupID)
+	}
+	path := "/api/backup/scheduled-backups/" + url.PathEscape(backupID) + "/restore"
+	if err := c.sendJSON(ctx, http.MethodPost, path, nil, nil); err != nil {
+		if ae, ok := errors.AsType[*APIError](err); ok {
+			switch {
+			case ae.MissingRoute():
+				return &UnsupportedError{Feature: "restoring an instance backup", Method: ae.Method, Path: ae.Path}
+			case ae.Status == http.StatusConflict:
+				return fmt.Errorf("hbui: cannot restore backup %s: another restore is being prepared in the Homebridge UI: %w", backupID, err)
+			case ae.Status == http.StatusNotFound:
+				return fmt.Errorf("hbui: cannot restore backup %s: no backup with this id: %w", backupID, err)
+			}
+		}
+		return err
+	}
+	return c.socketOperation(ctx, "restore", "/backup", "do-restore", nil, out)
 }
 
 // RestartAfterRestore calls PUT /api/backup/restart, which restarts the
 // whole Homebridge service, the Homebridge UI with it.
 func (c *Client) RestartAfterRestore(ctx context.Context) error {
-	panic("not implemented")
+	err := c.sendJSON(ctx, http.MethodPut, "/api/backup/restart", nil, nil)
+	if ae, ok := errors.AsType[*APIError](err); ok && ae.MissingRoute() {
+		return &UnsupportedError{Feature: "restarting after a restore", Method: ae.Method, Path: ae.Path}
+	}
+	return err
+}
+
+// Terminal size sent with plugin operations; npm formats its output to it.
+const (
+	termCols = 120
+	termRows = 40
+)
+
+// maxAckMessage bounds the raw acknowledgement quoted when it carries no
+// message of its own.
+const maxAckMessage = 200
+
+var (
+	versionRE  = regexp.MustCompile(`^[A-Za-z0-9.+-]{1,64}$`)
+	backupIDRE = regexp.MustCompile(`^[A-Za-z0-9.-]{1,100}$`)
+)
+
+// pluginPayload is the argument of the "/plugins" events.
+type pluginPayload struct {
+	Name     string `json:"name"`
+	Version  string `json:"version,omitempty"`
+	TermCols int    `json:"termCols"`
+	TermRows int    `json:"termRows"`
+}
+
+type ackResult struct {
+	args []json.RawMessage
+	err  error
+}
+
+// socketOperation dials namespace, emits event with args and an ack id,
+// copies "stdout" events to out while it waits, and turns the
+// acknowledgement into nil (true) or an *OperationError for op. The
+// socket is closed before it returns.
+func (c *Client) socketOperation(ctx context.Context, op, namespace, event string, args []any, out io.Writer) error {
+	conn, err := c.DialSocket(ctx, namespace)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	acked := make(chan ackResult, 1)
+	go func() {
+		res, err := conn.EmitAck(ctx, event, args...)
+		acked <- ackResult{res, err}
+	}()
+	events := conn.Events()
+	var res ackResult
+wait:
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				events = nil // the connection ended; EmitAck returns soon
+				continue
+			}
+			writeStdout(out, ev)
+		case res = <-acked:
+			break wait
+		}
+	}
+	// Events sent before the acknowledgement are already buffered: the
+	// reader delivers packets in order.
+drain:
+	for events != nil {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				break drain
+			}
+			writeStdout(out, ev)
+		default:
+			break drain
+		}
+	}
+
+	if res.err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return fmt.Errorf("hbui: %s: stopped waiting (%w); %w", op, cerr, ErrOutcomeUnknown)
+		}
+		return fmt.Errorf("hbui: %s: %w (%s)", op, ErrOutcomeUnknown, c.scrub(res.err.Error()))
+	}
+	if len(res.args) > 0 && strings.TrimSpace(string(res.args[0])) == "true" {
+		return nil
+	}
+	return &OperationError{Op: op, Message: c.ackMessage(res.args)}
+}
+
+// writeStdout copies the text of a "stdout" event to out.
+func writeStdout(out io.Writer, ev socketio.Event) {
+	if out == nil || ev.Name != "stdout" {
+		return
+	}
+	for _, a := range ev.Args {
+		var s string
+		if json.Unmarshal(a, &s) == nil {
+			_, _ = io.WriteString(out, s)
+		}
+	}
+}
+
+// ackMessage extracts the reason from a failure acknowledgement, a NestJS
+// WsException serialised as {"error": {...}, "message": "..."}: its
+// message, else error.message, else the raw JSON cut short.
+func (c *Client) ackMessage(args []json.RawMessage) string {
+	if len(args) == 0 {
+		return "the acknowledgement carried no result"
+	}
+	var obj struct {
+		Message any `json:"message"`
+		Error   any `json:"error"`
+	}
+	msg := ""
+	if json.Unmarshal(args[0], &obj) == nil {
+		if s, ok := obj.Message.(string); ok {
+			msg = s
+		}
+		if e, ok := obj.Error.(map[string]any); ok && strings.TrimSpace(msg) == "" {
+			if s, ok := e["message"].(string); ok {
+				msg = s
+			}
+		}
+	}
+	if strings.TrimSpace(msg) == "" {
+		raw := string(args[0])
+		if len(raw) > maxAckMessage {
+			raw = strings.ToValidUTF8(raw[:maxAckMessage], "") + "…"
+		}
+		msg = raw
+	}
+	return strings.TrimSpace(c.scrub(hblog.StripANSI(msg)))
 }

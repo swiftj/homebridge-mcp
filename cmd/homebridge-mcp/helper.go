@@ -35,6 +35,10 @@ func helperCommand(args []string, stdout io.Writer) error {
 	switch args[0] {
 	case opMintUIToken:
 		return mintUIToken(args[1:], stdout, time.Now())
+	case opNpmInstall:
+		return npmInstall(args[1:], stdout)
+	case opNpmUninstall:
+		return npmUninstall(args[1:], stdout)
 	}
 	return fmt.Errorf("helper: unknown operation %q", args[0])
 }

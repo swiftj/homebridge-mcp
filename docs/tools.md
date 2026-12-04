@@ -318,7 +318,7 @@ The result also carries `updated`, the redacted block as written. Secret placeho
 |---|---|---|---|
 | `create_backup` | admin | write | built |
 | `list_backups` | read | read | built |
-| `restore_backup` | admin | write · destructive | planned |
+| `restore_backup` | admin | write · destructive | built |
 
 Full instance backups (config, plugins list, accessory cache, pairing state), as the Homebridge UI makes them.
 
@@ -326,7 +326,7 @@ Full instance backups (config, plugins list, accessory cache, pairing state), as
 
 **`list_backups`**: no inputs. Structured `{backups: [{id, timestamp, fileName, sizeMB}]}`, newest first by time; the text block is the bare array. The Homebridge UI also makes one automatically every night and keeps 7 days.
 
-**`restore_backup`** (roadmap phase 8, with the job runner): restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup's date, plugins and Node.js version against the current ones). A job; a config backup and a new instance backup are taken first so the restore itself can be undone.
+**`restore_backup`** (roadmap phase 8, with the job runner): restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup and the Node.js and Homebridge versions running now; the backup's own contents are inside its archive, which is not read), `wait` (default true, up to 120 s). A job, in the result shape of the plugin tools; a new instance backup of the current state (config included) is taken first, and the note names it, so the restore can itself be undone by restoring that one. Recorded in the change history; not undoable from there.
 
 ## Plugins
 
@@ -338,11 +338,11 @@ Full instance backups (config, plugins list, accessory cache, pairing state), as
 | `get_plugin_versions` | read | read · open world | built |
 | `get_plugin_config_schema` | read | read | built |
 | `get_plugin_changelog` | read | read | built |
-| `get_plugin_trust` | read | read · open world | planned |
-| `install_plugin` | admin | write · destructive · open world | planned |
-| `update_plugin` | admin | write · destructive · open world | planned |
-| `uninstall_plugin` | admin | write · destructive · open world | planned |
-| `get_plugin_job` | read | read | planned |
+| `get_plugin_trust` | read | read · open world | built |
+| `install_plugin` | admin | write · destructive · open world | built |
+| `update_plugin` | admin | write · destructive · open world | built |
+| `uninstall_plugin` | admin | write · destructive · open world | built |
+| `get_plugin_job` | read | read | built |
 
 Read tools taking a plugin take `pluginName` (required). `verbose` (boolean) returns full objects instead of summaries.
 
@@ -352,7 +352,7 @@ Read tools taking a plugin take `pluginName` (required). `verbose` (boolean) ret
 
 **`lookup_plugin`**: npm details of one plugin. **`get_plugin_versions`**: its dist-tags and published versions, newest first by semver order; the newest 20 with their `engines` unless `verbose`. **`get_plugin_config_schema`**: its config schema, with the Homebridge UI's child bridge options added. **`get_plugin_changelog`**: the installed package's CHANGELOG.md, as untrusted text with source `changelog:<pluginName>`, cut to its first 32 KB (newest releases first) with a note when longer. A plugin that is installed but ships no changelog gets a plain answer, not an error. The Homebridge UI only looks up packages named `homebridge-…` (optionally scoped).
 
-**`get_plugin_trust`**: trust signals for a plugin ([services.md](services.md#plugin-trust-signals)). Input `pluginName`. Structured: `verified`, `latestVersion`, `published`, `releasesLastYear`, `weeklyDownloads`, `deprecated`, `repository`, `openIssues`, `license`, `vulnerabilities[]`, `nativeCode`, and `summary`.
+**`get_plugin_trust`**: trust signals for a plugin ([services.md](services.md#plugin-trust-signals)). Input `pluginName`. Structured: `name`, `verified`, `unmaintained`, `latestVersion`, `published`, `releasesLastYear`, `weeklyDownloads`, `deprecated`, `repository`, `openIssues`, `license`, `vulnerabilities[]`, `nativeCode`, `summary`, and `notes[]` for signals that could not be read (those are null).
 
 **`install_plugin`**, **`update_plugin`**, **`uninstall_plugin`**: run as jobs with preflight and rollback ([services.md](services.md#upgrade-preflight-and-rollback)).
 
@@ -365,7 +365,9 @@ Read tools taking a plugin take `pluginName` (required). `verbose` (boolean) ret
 | `force` | boolean | Proceed despite a `block` verdict |
 | `autoRollback` | boolean | Default true (install and update) |
 
-Result: `{jobId, action, name, status, startedAt, finishedAt, output, preflight, change, note}`. `status` is `running`, `succeeded`, `failed` or `rolled_back`; `output` is the last 4000 characters, masked. Uninstall leaves the plugin's config blocks and cached accessories; the note says how to remove them.
+`homebridge` and `homebridge-config-ui-x` are refused: they are not plugins. A `block` verdict without `force` is an error naming the blocking checks; the confirmation names the change, what restarts and any warnings.
+
+Result: `{jobId, kind, action, name, status, by, startedAt, finishedAt, error, output, preflight, change, note, result}`. `status` is `running`, `succeeded`, `failed` or `rolled_back` (`dry_run` for a dry run, which has only `action`, `name`, `preflight` and `note`); `output` is the last 4000 characters, masked, and the whole result is wrapped as untrusted data; `change` is the change-history entry; `result` holds `from`, `to`, `method` (Homebridge UI or npm on the host) and, after a rollback, `rollbackChangeId`. A failed job is an error result that still carries the job. Uninstall does not restart Homebridge and leaves the plugin's config blocks and cached accessories; the note says how to remove them.
 
 **`get_plugin_job`**: input `jobId` (required). Same result shape, without waiting.
 
@@ -373,13 +375,13 @@ Result: `{jobId, action, name, status, startedAt, finishedAt, output, preflight,
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `check_upgrade` | read | read · open world | planned |
+| `check_upgrade` | read | read · open world | built (plugin target) |
 | `update_homebridge` | admin | write · destructive · open world | planned |
 | `get_node_status` | read | read · open world | planned |
 | `upgrade_node` | admin | write · destructive · open world | planned |
 | `rebuild_plugins` | admin | write · destructive | planned |
-| `get_job` | read | read | planned |
-| `list_jobs` | read | read | planned |
+| `get_job` | read | read | built |
+| `list_jobs` | read | read | built |
 
 **`check_upgrade`**: the preflight on its own, for planning ([services.md](services.md#upgrade-preflight-and-rollback)).
 
@@ -389,7 +391,7 @@ Result: `{jobId, action, name, status, startedAt, finishedAt, output, preflight,
 | `name` | plugin name | Required for `plugin`; `all` checks every plugin with an update |
 | `version` | string | Default: latest (plugin, Homebridge) or latest LTS (Node.js) |
 
-Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `detail`), `incompatiblePlugins[]` (Node.js and Homebridge targets), `breakingChanges` (untrusted text), `advisories[]`.
+Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `detail`), `incompatiblePlugins[]` (Node.js and Homebridge targets), `breakingChanges` (untrusted text), `advisories[]`. For a plugin that is not installed the preflight is that of an install. With `name: "all"`, `plugins[]` holds each plugin's preflight, `checks[]` has one line per plugin, and `verdict` is the worst of them. Only the `plugin` target is built; `homebridge` and `node` come with phase 9.
 
 **`update_homebridge`**: update Homebridge itself. Inputs `version`, `wait`, `dryRun`, `force`, `autoRollback`. A job like the plugin tools.
 
@@ -409,7 +411,7 @@ Sequence: preflight, record the current version, change it (how depends on the i
 
 **`rebuild_plugins`**: rebuild native modules of installed plugins (after a Node.js change made outside this server). Inputs `name` (one plugin; default all), `wait`.
 
-**`get_job`**: any job by `jobId`. **`list_jobs`**: recent jobs, newest first; inputs `limit` (1–100, default 20), `status`.
+**`get_job`**: any job by `jobId`, in the plugin tools' result shape. **`list_jobs`**: recent jobs, newest first, without output; inputs `limit` (1–100, default 20), `status`. Structured `{jobs[], total}`.
 
 ## Changes
 

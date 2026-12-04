@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
@@ -42,6 +43,10 @@ type Homebridge interface {
 	RemoveCachedAccessory(ctx context.Context, uuid, cacheFile string) error
 	ResetCachedAccessories(ctx context.Context) error
 	CreateInstanceBackup(ctx context.Context) error
+
+	PluginOperation(ctx context.Context, op, name, version string, out io.Writer) error
+	RestoreBackup(ctx context.Context, backupID string, out io.Writer) error
+	RestartAfterRestore(ctx context.Context) error
 }
 
 var _ Homebridge = (*hbui.Client)(nil)

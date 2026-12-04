@@ -81,6 +81,9 @@ const (
 	MetricRAM     SystemMetric = "ram"
 	MetricNetwork SystemMetric = "network"
 	MetricUptime  SystemMetric = "uptime"
+	// MetricHomebridgeVersion is the Homebridge package as the UI sees it:
+	// {name, installedVersion, latestVersion, updateAvailable, ...}.
+	MetricHomebridgeVersion SystemMetric = "homebridge-version"
 )
 
 // APIError is a non-2xx answer from the Homebridge UI.

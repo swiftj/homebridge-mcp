@@ -165,7 +165,7 @@ func (c *Client) ServerInformation(ctx context.Context) (map[string]any, error) 
 // SystemMetric is GET /api/status/<metric>, returned undecoded.
 func (c *Client) SystemMetric(ctx context.Context, metric SystemMetric) (json.RawMessage, error) {
 	switch metric {
-	case MetricCPU, MetricRAM, MetricNetwork, MetricUptime:
+	case MetricCPU, MetricRAM, MetricNetwork, MetricUptime, MetricHomebridgeVersion:
 	default:
 		return nil, fmt.Errorf("hbui: unknown system metric %q", string(metric))
 	}

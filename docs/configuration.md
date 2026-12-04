@@ -147,7 +147,7 @@ The helper re-validates every argument (npm naming rules for plugin names, semve
 | Helper operation | Runs | Used by |
 |---|---|---|
 | `mint-ui-token [<storage>]` | Reads the Homebridge UI's key and prints one admin service token valid for 5 minutes. `<storage>` defaults to `/var/lib/homebridge`; it must be a known layout (`/var/lib/homebridge` on Linux, `/Users/<user>/.homebridge` on macOS), and neither it nor the key file may be a symbolic link | Homebridge UI access (`-ui-auth helper`) (built) |
-| `npm-install <name> <version>`, `npm-uninstall <name>` | npm as the Homebridge service user, in the Homebridge storage directory | Plugin jobs when the Homebridge UI is down |
+| `npm-install <name> <version>`, `npm-uninstall <name>` | npm as the Homebridge service user, in the Homebridge storage directory. Only the official apt layout on Linux (`/var/lib/homebridge`, `/opt/homebridge/bin/npm`, service user `homebridge`); names must start with `homebridge-` (optionally scoped), versions must be exact | Plugin jobs when the Homebridge UI is unreachable (built) |
 | `apt-upgrade-homebridge <version>` | `apt-get install --only-upgrade homebridge=<version>` after an apt update | `update_homebridge`, `upgrade_node` (apt) |
 | `apt-snapshot`, `apt-restore <snapshot>` | Archive and restore `/opt/homebridge`, hold or unhold the package | apt rollback |
 | `update-node <version>` | `hb-service update-node <version>` | `upgrade_node` (non-apt) |
