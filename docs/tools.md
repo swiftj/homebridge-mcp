@@ -195,29 +195,29 @@ A new child bridge gets a fresh, unique `username` and port; validation ([servic
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `list_scenes` | read | read | planned |
-| `run_scene` | control | write · idempotent | planned |
-| `save_scene` | admin | write | planned |
-| `delete_scene` | admin | write · destructive · idempotent | planned |
+| `list_scenes` | read | read | built |
+| `run_scene` | control | write · idempotent | built |
+| `save_scene` | admin | write | built |
+| `delete_scene` | admin | write · destructive · idempotent | built |
 
-Scenes are stored by this server ([services.md](services.md#scenes)). A scene is found by `id`, or by name ignoring case.
+Scenes are stored by this server ([services.md](services.md#scenes)). A scene is found by `id`, or by name ignoring case. The scene tools are present whenever the server has a data directory, which it always does in normal use.
 
-**`list_scenes`**: no inputs. Structured `scenes[]`: `id`, `name`, `actions[]` (`uniqueId`, `characteristicType`, `value`), `schedules` (empty), `lastRun` (`at`, `ok`, `trigger`).
+**`list_scenes`**: no inputs. Structured `scenes[]`: `id`, `name`, `actions[]` (`uniqueId`, `characteristicType`, `value`), `schedules` (empty), `lastRun` (`at`, `ok`, `trigger`; `null` before the first run). The trigger of `run_scene` is `manual`.
 
-**`run_scene`**: input `scene` (id or name, required). An unknown scene is an error naming the scenes. A scene that now contains a security write (an accessory replaced since) is refused whole. Result: `{name, sceneId, ok, results: [{uniqueId, characteristicType, value, ok, error}]}`.
+**`run_scene`**: input `scene` (id or name, required). An unknown scene is an error naming the scenes. A scene that now contains a security write (an accessory replaced since) is refused whole, before anything is written. Actions are written one after another, in order. Result: `{name, sceneId, ok, results: [{uniqueId, serviceName, characteristicType, value, ok, error}]}`; `value` is the value sent, after conversion. Not recorded in the change history (device control is in the audit log).
 
 **`save_scene`**: capture the current state of accessories as a scene.
 
 | Input | Type | Notes |
 |---|---|---|
-| `name` | string 1–64, required | Trimmed. An existing name is replaced |
-| `uniqueIds` | string[] 1–50, required | |
+| `name` | string 1–64, required | Trimmed. An existing name (ignoring case) is replaced; the scene keeps its id |
+| `uniqueIds` | string[] 1–50, required | Duplicates are ignored |
 | `characteristics` | string[] | Only these, ignoring case |
 | `dryRun` | boolean | |
 
-Result `{created, skipped}`; dry run `{dryRun, name, actions, skipped}`. Zero capturable actions, or more than 50, is an error.
+Result `{created, replaces, skipped, changeId}`; dry run `{dryRun, name, actions, replaces, skipped}`. `skipped[]` (`uniqueId`, `serviceName`, `characteristicType`, `reason`) lists unknown accessories, security accessories, writable characteristics without a usable value, and, when `characteristics` is given, the named ones that cannot be captured or that no accessory has; read-only, identity and binary characteristics are left out silently unless named. Zero capturable actions, or more than 50, is an error. Recorded in the change history (kind `scene`) and undoable: undoing a new scene removes it, undoing a replacement puts the old scene back.
 
-**`delete_scene`**: input `scene` (required), `dryRun`. Recorded in the change history and undoable.
+**`delete_scene`**: input `scene` (required), `dryRun`. Asks the user to confirm. Result `{deleted, changeId}`; dry run `{dryRun, scene}`. Recorded in the change history and undoable.
 
 ## Notifications and alerts
 
@@ -426,7 +426,7 @@ See [services.md](services.md#change-history-and-undo).
 
 **`get_change`**: input `id` (required). The full entry including its redacted diff and job.
 
-**`undo_last_change`**: undo the newest undoable change. Inputs `dryRun`, `force`. **`undo_change`**: the same for a given `id`. Undo writes back config.json as it was before the change, through the same pipeline as other config writes (preview, validation, confirmation, history). When config.json no longer matches what the change left, the undo is refused unless `force`: the error lists the later changes that still stand, or says it was changed outside homebridge-mcp. Only config changes can be undone. Same result shape as the config writes.
+**`undo_last_change`**: undo the newest undoable change. Inputs `dryRun`, `force`. **`undo_change`**: the same for a given `id`. Undo writes back config.json as it was before the change, through the same pipeline as other config writes (preview, validation, confirmation, history). When config.json no longer matches what the change left, the undo is refused unless `force`: the error lists the later changes that still stand, or says it was changed outside homebridge-mcp. Scene changes (`save_scene`, `delete_scene`) are undone by putting the scene back as it was (or removing it, when the change created it); no restart is needed, and the undo is refused unless `force` when the scene was changed again since. Only config and scene changes can be undone. Same result shape as the config writes (for a scene, `diff` and `changes` compare the scene, `updated` is the scene restored, and `validation` is absent).
 
 ## Logs and diagnosis
 
@@ -495,7 +495,7 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 
 Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
 
-**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. Alerts, changes and scenes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
+**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. The scene template (with completions) is built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. Alerts and changes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
 
 ## Prompts
 

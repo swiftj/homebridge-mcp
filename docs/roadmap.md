@@ -44,7 +44,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - The recorder and its day files, its own copy of log warnings and errors; live resource subscriptions.
 - `get_accessory_history`, `get_child_bridge_health`, `find_unresponsive_accessories`, `get_host_health`, `find_stale_cached_accessories`, `remove_stale_cached_accessories`.
 
-## 7. Scenes
+## 7. Scenes (done)
 
 `list_scenes`, `run_scene`, `save_scene`, `delete_scene`, the scene resource.
 

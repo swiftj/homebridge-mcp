@@ -24,6 +24,7 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
+	"github.com/swiftj/homebridge-mcp/internal/scenes"
 	"github.com/swiftj/homebridge-mcp/internal/uitoken"
 )
 
@@ -52,6 +53,10 @@ func serve(s *settings, stderr io.Writer) error {
 	history, err := changes.Open(filepath.Join(s.dataDir, "changes"), changes.Options{})
 	if err != nil {
 		return fmt.Errorf("change history: %w (set -data-dir to a directory this user can write)", err)
+	}
+	sceneStore, err := scenes.Open(filepath.Join(s.dataDir, "scenes.json"))
+	if err != nil {
+		return fmt.Errorf("scenes: %w (fix or move the file, or set -data-dir to a directory this user can write)", err)
 	}
 	reserved := reservedPorts(s)
 
@@ -83,6 +88,7 @@ func serve(s *settings, stderr io.Writer) error {
 			History:       historyData,
 			HistoryDays:   s.historyDays,
 			Live:          live,
+			Scenes:        sceneStore,
 		}
 	}
 

@@ -52,7 +52,10 @@ A scene is a named list of characteristic writes, kept in `scenes.json` and mana
 
 - Scene: `id` (derived from the name, unique), `name`, `actions` (each `uniqueId`, `characteristicType`, `value`), `schedules` (always empty: scheduling is left to HomeKit automations), `lastRun` (`at`, `ok`, `trigger`).
 - **Saving** captures the current values of the given accessories: every writable characteristic (or only the ones named) except identity characteristics (`Identify`, `Name`, `ConfiguredName`), binary formats (`tlv8`, `data`), strings over 256 characters, and security characteristics, which are never captured. At most 50 actions per scene. `dryRun` shows what would be captured. Saving under an existing name replaces that scene and is recorded in the change history.
-- **Running** re-validates each action against the accessory's current metadata, then applies them in order. One failed action does not stop the others; the result reports each action's outcome. Running is not atomic: HomeKit has no transactions.
+- **Ids:** the name in lower case with every run of other characters than a–z and 0–9 turned into one `-` (at most 48 characters; `scene` when nothing is left), with `-2`, `-3` and so on added when another scene has that id. A trailing number in the name joins the word before it, so it cannot be mistaken for that suffix: "Party 2024" becomes `party2024`. Replacing a scene keeps its id. At most 200 scenes.
+- **Running** re-validates each action against the accessory's current metadata, then applies them in order. One failed action does not stop the others; the result reports each action's outcome. Running is not atomic: HomeKit has no transactions. `lastRun` records the outcome.
+- **Undo:** saving and deleting are recorded with the scene before and after the change, so undo puts the scene back exactly (a new scene is removed). Undo is refused when the scene changed again since, unless forced.
+- `scenes.json` is `{"version": 1, "scenes": [...]}`, mode 0600, rewritten atomically after every change. A damaged file stops the server at startup rather than being overwritten.
 
 ## Job runner
 
@@ -127,7 +130,7 @@ Every change made through this server is recorded, newest first: config writes, 
 - `undo_last_change` (or `undo_change` with an id) reverses a change by applying its recorded inverse: the previous config, the previous plugin version, the previous Node.js version. Undo is itself a change, so it can be undone.
 - Undo refuses when config.json no longer matches what the change left: it lists the later changes that still stand (undos of later changes do not count, since what they undid is marked undone), or says the file was changed outside homebridge-mcp. The user can undo those first or pass `force: true`.
 - The before and after config.json of each config change are kept beside its record (mode 0600: they hold secrets) and never leave the server. The history index is kept per process, so run one server per data directory.
-- Restarts and device control (`set_accessory`, scenes) are recorded for the timeline but cannot be undone.
+- Restarts are recorded for the timeline but cannot be undone. Device control (`set_accessory`, `run_scene`) is in the audit log, not the change history. Scene saves and deletions are recorded and can be undone.
 - Changes made outside this server (in the Homebridge UI, by hand) are not in the history, but the recorder notices config file changes and adds an entry "changed outside homebridge-mcp" with the diff, so the timeline stays complete.
 
 ## Log insights

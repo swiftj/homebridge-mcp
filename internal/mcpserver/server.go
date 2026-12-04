@@ -80,7 +80,7 @@ func (o Options) scope() auth.Scope {
 func New(version string, hb Homebridge, opts Options) *mcp.Server {
 	var serverOpts *mcp.ServerOptions
 	if hb != nil {
-		serverOpts = &mcp.ServerOptions{CompletionHandler: completionHandler(hb)}
+		serverOpts = &mcp.ServerOptions{CompletionHandler: completionHandler(hb, opts.Scenes)}
 		if opts.Live != nil {
 			subscriptionHandlers(serverOpts)
 		}
@@ -111,7 +111,7 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 
 	if hb != nil {
 		registerHomebridgeTools(newRegistry(s, opts), hb)
-		registerResources(s, hb)
+		registerResources(s, hb, opts.Scenes)
 	}
 	return s
 }

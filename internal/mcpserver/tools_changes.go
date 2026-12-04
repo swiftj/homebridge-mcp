@@ -138,8 +138,10 @@ func registerChangeTools(r *registry, hb Homebridge) {
 		return res, e, err
 	}))
 
-	undoDescription := " Only config changes can be undone (config writes, plugin enable and disable, child bridge setup, earlier undos); restarts, child bridge actions, cached accessory removals and backups cannot. " +
-		"The undo puts back config.json as it was before the change, so it is refused when later config changes depend on it (they are listed; undo those first, or pass force to discard them too), " +
+	undoDescription := " Config changes (config writes, plugin enable and disable, child bridge setup), scene changes (save_scene, delete_scene) and earlier undos can be undone; " +
+		"restarts, child bridge actions, cached accessory removals and backups cannot. " +
+		"Undoing a scene change puts the scene back as it was and needs no restart. " +
+		"Undoing a config change puts back config.json as it was before the change, so it is refused when later config changes depend on it (they are listed; undo those first, or pass force to discard them too), " +
 		"or when config.json was changed outside homebridge-mcp since. The undo is itself recorded and can be undone. Homebridge must be restarted to load the result. Use dryRun first to show the difference."
 	undoSchema := objectSchema(map[string]any{
 		"dryRun": dryRunProperty,
@@ -154,6 +156,9 @@ func registerChangeTools(r *registry, hb Homebridge) {
 			target, err := pick(h, in)
 			if err != nil {
 				return nil, configWriteResult{}, err
+			}
+			if target.Kind == changes.KindScene {
+				return sceneUndo(ctx, req, r, h, tool, target, in)
 			}
 			plan, err := undoPlan(ctx, w, h, tool, target, in)
 			if err != nil {
@@ -206,7 +211,7 @@ func registerChangeTools(r *registry, hb Homebridge) {
 		case e.UndoneBy != "":
 			return changes.Entry{}, fmt.Errorf("change %s was already undone by %s", e.ID, e.UndoneBy)
 		case !e.Undoable:
-			return changes.Entry{}, fmt.Errorf("change %s (%s) cannot be undone: only config changes can", e.ID, e.Tool)
+			return changes.Entry{}, fmt.Errorf("change %s (%s) cannot be undone: only config and scene changes can", e.ID, e.Tool)
 		}
 		return e, nil
 	}))

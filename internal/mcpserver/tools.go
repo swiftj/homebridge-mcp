@@ -16,4 +16,5 @@ func registerHomebridgeTools(r *registry, hb Homebridge) {
 	registerChangeTools(r, hb)
 	registerStaleCacheTools(r, hb)
 	registerHistoryTools(r, hb)
+	registerSceneTools(r, hb)
 }
