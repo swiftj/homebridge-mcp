@@ -10,6 +10,7 @@ import (
 
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
+	"github.com/swiftj/homebridge-mcp/internal/recorder"
 )
 
 // Name is the MCP implementation name reported to clients.
@@ -51,6 +52,14 @@ type Options struct {
 	// ReservedPorts are ports config validation keeps bridges off: the
 	// Homebridge UI's port and this server's HTTP port.
 	ReservedPorts []int
+	// History is the recorder's store the history tools read. Nil means
+	// the recorder is off: those tools say so.
+	History recorder.Scanner
+	// HistoryDays is the recorder's retention, bounding history queries.
+	HistoryDays int
+	// Live, when set, gets every session server so resource subscribers
+	// are told about changes the recorder sees.
+	Live *LiveHub
 }
 
 // scope is the session's effective scope.
@@ -68,8 +77,14 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 	var serverOpts *mcp.ServerOptions
 	if hb != nil {
 		serverOpts = &mcp.ServerOptions{CompletionHandler: completionHandler(hb)}
+		if opts.Live != nil {
+			subscriptionHandlers(serverOpts)
+		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: version}, serverOpts)
+	if hb != nil && opts.Live != nil {
+		opts.Live.add(s)
+	}
 
 	closedWorld := false
 	mcp.AddTool(s, &mcp.Tool{
