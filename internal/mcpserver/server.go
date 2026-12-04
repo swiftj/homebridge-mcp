@@ -11,6 +11,7 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
+	"github.com/swiftj/homebridge-mcp/internal/scenes"
 )
 
 // Name is the MCP implementation name reported to clients.
@@ -60,6 +61,9 @@ type Options struct {
 	// Live, when set, gets every session server so resource subscribers
 	// are told about changes the recorder sees.
 	Live *LiveHub
+	// Scenes is the scene store, shared by every session. Nil leaves out
+	// the scene tools and the scene resource.
+	Scenes *scenes.Store
 }
 
 // scope is the session's effective scope.

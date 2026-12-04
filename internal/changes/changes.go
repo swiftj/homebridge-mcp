@@ -3,10 +3,11 @@
 // files under <data-dir>/changes, with the data needed to undo it.
 //
 // Layout: <dir>/<id>.json holds the Entry (redacted, mode 0600). An entry
-// with undo data also has <dir>/<id>.before.json and <dir>/<id>.after.json,
-// the exact config.json bytes before and after the change. Those hold
-// secrets, so they are mode 0600 and never leave the server; the directory
-// itself is 0700. Every file is written with fsutil's atomic write.
+// with undo data also has <dir>/<id>.before.json and <dir>/<id>.after.json:
+// for a config change the exact config.json bytes before and after it, for
+// a scene change the scene before and after it (scenes.Encode). Config
+// copies hold secrets, so they are mode 0600 and never leave the server; the
+// directory itself is 0700. Every file is written with fsutil's atomic write.
 package changes
 
 import (
@@ -39,6 +40,7 @@ const (
 	KindChildBridge Kind = "child_bridge" // a child bridge restarted, stopped or started
 	KindCache       Kind = "cache"        // cached accessories removed
 	KindBackup      Kind = "backup"       // an instance backup created
+	KindScene       Kind = "scene"        // a scene saved, replaced or deleted (undoable)
 )
 
 // Entry is one change.
@@ -75,8 +77,9 @@ type Entry struct {
 	JobID string `json:"jobId,omitempty"`
 }
 
-// Undo is the data that reverses a config change: the exact config.json
-// bytes before and after it.
+// Undo is the data that reverses a change: for a config change the exact
+// config.json bytes before and after it, for a scene change the encoded
+// scene before and after it ("null" where there was none).
 type Undo struct {
 	Before []byte
 	After  []byte
