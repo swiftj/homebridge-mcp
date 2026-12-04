@@ -255,3 +255,41 @@ func (c *Client) ackMessage(args []json.RawMessage) string {
 	}
 	return strings.TrimSpace(c.scrub(hblog.StripANSI(msg)))
 }
+
+// homebridgeUpdatePayload is the payload of "homebridge-update".
+type homebridgeUpdatePayload struct {
+	Version  string `json:"version,omitempty"`
+	TermCols int    `json:"termCols"`
+	TermRows int    `json:"termRows"`
+}
+
+// HomebridgeUpdate installs the homebridge package at version ("" is the
+// latest) through the "/plugins" namespace, event "homebridge-update",
+// the way the UI's own Homebridge update does (npm, in the UI's install
+// path), with the same output and errors as PluginOperation. The UI does
+// not restart Homebridge afterwards.
+func (c *Client) HomebridgeUpdate(ctx context.Context, version string, out io.Writer) error {
+	if version != "" && !versionRE.MatchString(version) {
+		return fmt.Errorf("hbui: %q is not a plain version or dist-tag", version)
+	}
+	payload := homebridgeUpdatePayload{Version: version, TermCols: termCols, TermRows: termRows}
+	return c.socketOperation(ctx, "homebridge-update", "/plugins", "homebridge-update", []any{payload}, out)
+}
+
+// NodeJSInfo is GET /api/status/nodejs: the Node.js the Homebridge UI runs
+// on (which is Homebridge's), as the UI sees it.
+type NodeJSInfo struct {
+	CurrentVersion  string `json:"currentVersion"`
+	LatestVersion   string `json:"latestVersion"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	// InstallPath is the directory of the node binary ("/opt/homebridge/bin").
+	InstallPath  string `json:"installPath"`
+	NpmVersion   string `json:"npmVersion"`
+	Architecture string `json:"architecture"`
+}
+
+// NodeJS is GET /api/status/nodejs (admin).
+func (c *Client) NodeJS(ctx context.Context) (NodeJSInfo, error) {
+	var out NodeJSInfo
+	return out, c.getJSON(ctx, "/api/status/nodejs", &out)
+}

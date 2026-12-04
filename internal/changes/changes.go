@@ -43,6 +43,9 @@ const (
 	KindScene       Kind = "scene"        // a scene saved, replaced or deleted (undoable)
 	KindPlugin      Kind = "plugin"       // a plugin installed, updated or uninstalled
 	KindRestore     Kind = "restore"      // an instance backup restored
+	KindHomebridge  Kind = "homebridge"   // Homebridge (or its apt package) updated or rolled back
+	KindNode        Kind = "node"         // Node.js changed or rolled back
+	KindRebuild     Kind = "rebuild"      // native modules rebuilt
 )
 
 // Entry is one change.

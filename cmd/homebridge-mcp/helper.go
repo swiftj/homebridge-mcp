@@ -39,6 +39,18 @@ func helperCommand(args []string, stdout io.Writer) error {
 		return npmInstall(args[1:], stdout)
 	case opNpmUninstall:
 		return npmUninstall(args[1:], stdout)
+	case opAptInstall:
+		return aptInstall(args[1:], stdout)
+	case opAptSnapshot:
+		return aptSnapshot(args[1:], stdout)
+	case opAptRestore:
+		return aptRestore(args[1:], stdout)
+	case opUpdateNode:
+		return updateNode(args[1:], stdout)
+	case opRebuild:
+		return rebuild(args[1:], stdout)
+	case opServiceRestart:
+		return serviceRestart(args[1:], stdout)
 	}
 	return fmt.Errorf("helper: unknown operation %q", args[0])
 }

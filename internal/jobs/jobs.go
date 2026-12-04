@@ -53,6 +53,9 @@ const (
 	KindPluginUpdate    Kind = "plugin_update"
 	KindPluginUninstall Kind = "plugin_uninstall"
 	KindBackupRestore   Kind = "backup_restore"
+	KindHomebridge      Kind = "homebridge_update"
+	KindNodeUpgrade     Kind = "node_upgrade"
+	KindRebuild         Kind = "rebuild"
 )
 
 // Limits and defaults.
