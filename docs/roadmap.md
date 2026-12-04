@@ -30,12 +30,12 @@ Everything [security.md](security.md) requires before any write tool exists.
 
 `set_accessory`, `set_accessories`, `set_security_accessory` with characteristic validation and the security-characteristic rules.
 
-## 5. Config changes
+## 5. Config changes (done)
 
 - Change history (records, timeline, undo machinery).
 - Config redaction and secret restore; dry-run previews with diffs.
 - Config validation, including plugin config schemas; `validate_config`.
-- `update_config`, `patch_config`, `restore_config`, `set_plugin_enabled`, `configure_child_bridge`, `restart_homebridge`, child bridge restart, stop and start, cached accessory removal and reset, `create_backup`, `restore_backup`.
+- `update_config`, `patch_config`, `restore_config`, `set_plugin_enabled`, `configure_child_bridge`, `restart_homebridge`, child bridge restart, stop and start, cached accessory removal and reset, `create_backup`. (`restore_backup` moved to phase 8: it is a job.)
 - `list_changes`, `get_change`, `undo_last_change`, `undo_change`.
 
 ## 6. Recorder
@@ -54,6 +54,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - Plugin trust signals and `get_plugin_trust`.
 - Preflight, health watch and automatic rollback; `check_upgrade` for plugins.
 - `install_plugin`, `update_plugin`, `uninstall_plugin` through the Homebridge UI, with the host fallback.
+- `restore_backup`, as a job: stage the backup, run the restore, follow it to the restart.
 
 ## 9. Homebridge and Node.js
 

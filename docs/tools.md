@@ -27,11 +27,11 @@ These hold for every tool unless its entry says otherwise.
 | `get_mcp_server_info` | read | read | built |
 | `get_homebridge_status` | read | read | built |
 | `get_server_status` | read | read | built |
-| `restart_homebridge` | admin | write · destructive | planned |
+| `restart_homebridge` | admin | write · destructive | built |
 | `get_pairing_info` | read | read | built |
 | `get_cached_accessories` | read | read | built |
-| `remove_cached_accessory` | admin | write · destructive · idempotent | planned |
-| `reset_cached_accessories` | admin | write · destructive · idempotent | planned |
+| `remove_cached_accessory` | admin | write · destructive · idempotent | built |
+| `reset_cached_accessories` | admin | write · destructive · idempotent | built |
 | `find_stale_cached_accessories` | read | read | planned |
 | `remove_stale_cached_accessories` | admin | write · destructive · idempotent | planned |
 
@@ -157,10 +157,10 @@ Output: `{uniqueId, from, to, hours, series: [{type, description, unit, count, m
 |---|---|---|---|
 | `list_child_bridges` | read | read | built |
 | `get_child_bridge_health` | read | read | planned |
-| `restart_child_bridge` | admin | write · destructive · idempotent | planned |
-| `stop_child_bridge` | admin | write · destructive · idempotent | planned |
-| `start_child_bridge` | admin | write · idempotent | planned |
-| `configure_child_bridge` | admin | write · destructive | planned |
+| `restart_child_bridge` | admin | write · destructive · idempotent | built |
+| `stop_child_bridge` | admin | write · destructive · idempotent | built |
+| `start_child_bridge` | admin | write · idempotent | built |
+| `configure_child_bridge` | admin | write · destructive | built |
 
 **`list_child_bridges`**: plugins running in their own Homebridge process. No inputs. Structured `childBridges[]`: `username`, `name`, `plugin`, `identifier`, `status`, `paired`, `pid`, `port`, `manuallyStopped`. Pairing codes are never included.
 
@@ -255,18 +255,18 @@ See [services.md](services.md#watchdog-and-notifications).
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
 | `get_config` | read | read | built |
-| `validate_config` | read | read | planned |
-| `update_config` | admin | write · destructive · idempotent | planned |
-| `patch_config` | admin | write · destructive · idempotent | planned |
+| `validate_config` | read | read | built |
+| `update_config` | admin | write · destructive · idempotent | built |
+| `patch_config` | admin | write · destructive · idempotent | built |
 | `list_config_backups` | read | read | built |
-| `restore_config` | admin | write · destructive · idempotent | planned |
-| `set_plugin_enabled` | admin | write · destructive · idempotent | planned |
+| `restore_config` | admin | write · destructive · idempotent | built |
+| `set_plugin_enabled` | admin | write · destructive · idempotent | built |
 
 Secrets are redacted as `__REDACTED__` in everything these tools return ([security.md](security.md#secrets)).
 
 **Dry-run preview** (all config writes): `{dryRun: true, changed, changes: [{path, op: add|remove|change, before, after}] (first 100), changesTruncated, diff, validation, note}`. `diff` is a unified diff of the redacted config, 2-space JSON, 3 lines of context. Paths look like `platforms[2].username`.
 
-**After a write:** the result names the config backup the Homebridge UI made before writing, the change-history entry, and that a restart is needed for Homebridge to load the change.
+**After a write:** the same shape with `dryRun: false`, plus `configBackupId` (the backup the Homebridge UI made before writing, when it can be identified), `changeId` (the change-history entry, for `undo_change`), `affectedBridges` when the Homebridge UI reports them, and a note that a restart is needed for Homebridge to load the change. A change that leaves the config as it is writes nothing and says so. A write is refused when it would add validation errors; errors the config already had do not block it ([services.md](services.md#config-validation)). Between the preview and the write the config is read again, and the write is refused if it changed meanwhile. Config writes run one at a time.
 
 **`get_config`**: the redacted config.json. Input `includeSecrets` (boolean) exists only when secrets are allowed for the session ([security.md](security.md#secrets)). The text block keeps the file's key order; structured content may not.
 
@@ -294,7 +294,7 @@ Structured: `valid`, `errors[]`, `warnings[]`, each `{path, rule, message}`, plu
 | `patch` | object, required | Objects merge recursively, `null` deletes a key, arrays and values replace. The block's `platform`/`accessory` key cannot change |
 | `dryRun` | boolean | |
 
-Result `{updated: <redacted block>, note}`.
+The result also carries `updated`, the redacted block as written. Secret placeholders in `patch` keep the stored values.
 
 **`list_config_backups`**: input `limit` (1–500, default 20). Result `{total, backups: [{id, timestamp}]}`, newest first.
 
@@ -312,7 +312,7 @@ Result `{updated: <redacted block>, note}`.
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `create_backup` | admin | write | planned |
+| `create_backup` | admin | write | built |
 | `list_backups` | read | read | built |
 | `restore_backup` | admin | write · destructive | planned |
 
@@ -322,7 +322,7 @@ Full instance backups (config, plugins list, accessory cache, pairing state), as
 
 **`list_backups`**: no inputs. Structured `{backups: [{id, timestamp, fileName, sizeMB}]}`, newest first by time; the text block is the bare array. The Homebridge UI also makes one automatically every night and keeps 7 days.
 
-**`restore_backup`**: restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup's date, plugins and Node.js version against the current ones). A job; a config backup and a new instance backup are taken first so the restore itself can be undone.
+**`restore_backup`** (roadmap phase 8, with the job runner): restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup's date, plugins and Node.js version against the current ones). A job; a config backup and a new instance backup are taken first so the restore itself can be undone.
 
 ## Plugins
 
@@ -411,10 +411,10 @@ Sequence: preflight, record the current version, change it (how depends on the i
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `list_changes` | read | read | planned |
-| `get_change` | read | read | planned |
-| `undo_last_change` | admin | write · destructive | planned |
-| `undo_change` | admin | write · destructive | planned |
+| `list_changes` | read | read | built |
+| `get_change` | read | read | built |
+| `undo_last_change` | admin | write · destructive | built |
+| `undo_change` | admin | write · destructive | built |
 
 See [services.md](services.md#change-history-and-undo).
 
@@ -422,7 +422,7 @@ See [services.md](services.md#change-history-and-undo).
 
 **`get_change`**: input `id` (required). The full entry including its redacted diff and job.
 
-**`undo_last_change`**: undo the newest undoable change. Inputs `dryRun`, `force`. **`undo_change`**: the same for a given `id`. Both refuse when later changes depend on the target, listing them, unless `force`.
+**`undo_last_change`**: undo the newest undoable change. Inputs `dryRun`, `force`. **`undo_change`**: the same for a given `id`. Undo writes back config.json as it was before the change, through the same pipeline as other config writes (preview, validation, confirmation, history). When config.json no longer matches what the change left, the undo is refused unless `force`: the error lists the later changes that still stand, or says it was changed outside homebridge-mcp. Only config changes can be undone. Same result shape as the config writes.
 
 ## Logs and diagnosis
 

@@ -117,7 +117,7 @@ Every config write (`update_config`, `patch_config`, `restore_config`, child-bri
 - **Uniqueness:** no two bridges (main or child) share a `username` (MAC-style id) or a `port`; usernames have the right format; ports are in range and not used by the Homebridge UI or this server.
 - **References:** each block names a plugin that is installed; child-bridge settings (`_bridge`) are complete.
 
-Problems are `error` (the write is refused) or `warning` (the write proceeds and the warnings are returned). Plugins without a schema are checked for structure only, and the result says so.
+Problems are `error` (the write is refused) or `warning` (the write proceeds and the warnings are returned). A write is refused only for errors it adds: errors of a rule the current config already has as often are reported but do not block it, so a config with an old problem can still be edited. Plugins without a schema are checked for structure only, and the result says so. Schemas are checked with the subset of JSON Schema Homebridge plugins use (type, properties, required in both the array and the per-property `required: true` form, enum, oneOf and anyOf, ranges, lengths, pattern, a few formats, items, additionalProperties).
 
 ## Change history and undo
 
@@ -125,7 +125,8 @@ Every change made through this server is recorded, newest first: config writes, 
 
 - Each entry: id, time, tool, token name, a one-line summary, the redacted diff (config) or the before and after versions (software), the job id if any, and whether it can be undone.
 - `undo_last_change` (or `undo_change` with an id) reverses a change by applying its recorded inverse: the previous config, the previous plugin version, the previous Node.js version. Undo is itself a change, so it can be undone.
-- Undo refuses when later changes depend on the one being undone (for example config written after a plugin update), and lists them; the user can undo those first or pass `force: true`.
+- Undo refuses when config.json no longer matches what the change left: it lists the later changes that still stand (undos of later changes do not count, since what they undid is marked undone), or says the file was changed outside homebridge-mcp. The user can undo those first or pass `force: true`.
+- The before and after config.json of each config change are kept beside its record (mode 0600: they hold secrets) and never leave the server. The history index is kept per process, so run one server per data directory.
 - Restarts and device control (`set_accessory`, scenes) are recorded for the timeline but cannot be undone.
 - Changes made outside this server (in the Homebridge UI, by hand) are not in the history, but the recorder notices config file changes and adds an entry "changed outside homebridge-mcp" with the diff, so the timeline stays complete.
 

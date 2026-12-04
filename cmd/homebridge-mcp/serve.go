@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
+	"github.com/swiftj/homebridge-mcp/internal/changes"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
 	"github.com/swiftj/homebridge-mcp/internal/uitoken"
@@ -46,14 +48,22 @@ func serve(s *settings, stderr io.Writer) error {
 	}
 	defer func() { _ = auditLog.Close() }()
 
+	history, err := changes.Open(filepath.Join(s.dataDir, "changes"), changes.Options{})
+	if err != nil {
+		return fmt.Errorf("change history: %w (set -data-dir to a directory this user can write)", err)
+	}
+	reserved := reservedPorts(s)
+
 	options := func(p auth.Principal) mcpserver.Options {
 		return mcpserver.Options{
-			Principal:    p,
-			ReadOnly:     s.readOnly,
-			AllowSecrets: s.allowSecrets,
-			Elicitation:  s.elicitation,
-			Audit:        auditLog,
-			Logger:       log,
+			Principal:     p,
+			ReadOnly:      s.readOnly,
+			AllowSecrets:  s.allowSecrets,
+			Elicitation:   s.elicitation,
+			Audit:         auditLog,
+			Logger:        log,
+			Changes:       history,
+			ReservedPorts: reserved,
 		}
 	}
 
@@ -190,4 +200,25 @@ func helperMintArgv(s *settings) []string {
 		argv = append(argv, filepath.Dir(s.uiSecretsFile))
 	}
 	return argv
+}
+
+// reservedPorts are the ports config validation keeps bridges off: the
+// Homebridge UI's port and, in HTTP mode, this server's.
+func reservedPorts(s *settings) []int {
+	var out []int
+	if u, err := url.Parse(s.uiURL); err == nil {
+		port := u.Port()
+		if port == "" && u.Scheme == "https" {
+			port = "443"
+		} else if port == "" {
+			port = "80"
+		}
+		if n, err := strconv.Atoi(port); err == nil {
+			out = append(out, n)
+		}
+	}
+	if s.http {
+		out = append(out, s.port)
+	}
+	return out
 }

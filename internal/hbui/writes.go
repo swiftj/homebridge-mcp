@@ -163,8 +163,10 @@ func (c *Client) ChildBridge(ctx context.Context, action ChildBridgeAction, devi
 // with ?cacheFile= for an accessory of a child bridge (the "$cacheFile" of
 // CachedAccessories). Homebridge must be restarted for it to take effect.
 func (c *Client) RemoveCachedAccessory(ctx context.Context, uuid, cacheFile string) error {
-	if uuid == "" {
-		return errors.New("hbui: uuid is required")
+	if strings.Trim(uuid, ".") == "" {
+		// "", "." and ".." would name a different path once a proxy
+		// normalises it.
+		return errors.New("hbui: uuid is required and must contain more than dots")
 	}
 	path := "/api/server/cached-accessories/" + url.PathEscape(uuid)
 	if cacheFile != "" {

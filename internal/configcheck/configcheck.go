@@ -8,7 +8,10 @@
 // Homebridge.
 package configcheck
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"sort"
+)
 
 // Severity of a Problem.
 type Severity string
@@ -105,6 +108,12 @@ type Result struct {
 //     "platform", "accessory", "name" and "_bridge" are always allowed.
 //     Schema problems are errors; a schema that cannot be parsed is a
 //     warning on the block and the block is treated as unchecked.
+//     Details: the boolean (draft 4) form of exclusiveMinimum/Maximum is
+//     honoured too; the tuple form of items is not checked; format is not
+//     checked on empty strings; a schema document with no "schema" member
+//     counts as no schema. A block that names its plugin as
+//     "<Name>.<alias>" with an alias other than the schema's pluginAlias is
+//     not checked against that schema (it counts as unchecked).
 //   - A plugin whose schema says singular: true with more than one block
 //     is an error.
 //   - Uniqueness: the main bridge and every _bridge share no username
@@ -117,10 +126,37 @@ type Result struct {
 //     installed plugin's Alias (case-insensitive), or is "<Name>.<alias>"
 //     with Name installed. The platform "config" belongs to the Homebridge
 //     UI itself and always matches. No match is an error.
-//   - A block of a plugin listed in disabledPlugins is a warning.
+//   - A block of a plugin listed in disabledPlugins is a warning. When
+//     Env.Plugins is nil only the "<Name>.<alias>" form can be attributed.
 //
 // Problems are reported in document order, at most 200 errors and 200
-// warnings.
+// warnings. Within a block, problems of the block as a whole (structure,
+// reference, disabled, singular) come first, then missing required
+// properties, then its members in order.
 func Validate(cfg any, env Env) Result {
-	panic("configcheck.Validate: not implemented")
+	v := &validator{
+		res:       Result{Errors: []Problem{}, Warnings: []Problem{}, Unchecked: []string{}},
+		env:       env,
+		reserved:  map[int]bool{},
+		disabled:  map[string]bool{},
+		singular:  map[string]int{},
+		unchecked: map[string]bool{},
+	}
+	for _, p := range env.ReservedPorts {
+		v.reserved[p] = true
+	}
+	if env.Plugins != nil {
+		v.plugins = preparePlugins(env.Plugins)
+	}
+	v.run(cfg)
+	if env.Plugins == nil {
+		v.res.Unchecked = []string{"*"}
+	} else {
+		for name := range v.unchecked {
+			v.res.Unchecked = append(v.res.Unchecked, name)
+		}
+		sort.Strings(v.res.Unchecked)
+	}
+	v.res.Valid = len(v.res.Errors) == 0
+	return v.res
 }

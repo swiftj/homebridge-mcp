@@ -11,4 +11,7 @@ func registerHomebridgeTools(r *registry, hb Homebridge) {
 	registerBackupTools(r, hb)
 	registerPluginTools(r, hb)
 	registerControlTools(r, hb)
+	registerOperationTools(r, hb)
+	registerConfigWriteTools(r, hb)
+	registerChangeTools(r, hb)
 }
