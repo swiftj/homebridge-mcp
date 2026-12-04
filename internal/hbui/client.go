@@ -32,10 +32,11 @@ const (
 type Config struct {
 	// URL of the Homebridge UI, e.g. http://127.0.0.1:8581. Required.
 	URL string
-	// Token is a UI API token. When set, Username and Password are not used
-	// and the token is never refreshed.
-	Token string
-	// Username and Password log in through POST /api/auth/login when Token is empty.
+	// TokenSource supplies the bearer tokens, for example service tokens.
+	// When it is set, Username and Password must be empty.
+	TokenSource TokenSource
+	// Username and Password log in through POST /api/auth/login when
+	// TokenSource is nil. Use a dedicated Homebridge UI user.
 	Username string
 	Password string
 	// Timeout bounds each request. Zero means 30 seconds.
@@ -47,28 +48,18 @@ type Config struct {
 
 // Client talks to the Homebridge UI REST API. It is safe for concurrent use.
 type Client struct {
-	base        string // URL without trailing slashes
-	host        string // host[:port], for messages
-	insecure    bool   // plain http to a non-local host
-	staticToken string
-	username    string
-	password    string
-	timeout     time.Duration
-	hc          *http.Client
+	base     string // URL without trailing slashes
+	host     string // host[:port], for messages
+	insecure bool   // plain http to a non-local host
+	src      TokenSource
+	password string // scrubbed from errors; empty with an external TokenSource
+	timeout  time.Duration
+	hc       *http.Client
 
 	mu sync.Mutex
-	// token is the current session token (login mode); gen counts its
-	// replacements so a caller holding a stale token can tell whether someone
-	// else has already renewed it.
-	token   string
-	gen     uint64
-	renewal *renewal
-}
-
-// renewal is an in-flight login or refresh shared by concurrent callers.
-type renewal struct {
-	done chan struct{}
-	err  error
+	// sent holds the last tokens this client sent, newest first, so they can
+	// be scrubbed from error text.
+	sent [2]string
 }
 
 // New validates cfg and returns a client. It does not contact Homebridge.
@@ -89,17 +80,21 @@ func New(cfg Config) (*Client, error) {
 	}
 	if u.User != nil {
 		// Credentials in the URL would end up in every error message.
-		return nil, errors.New("hbui: Homebridge UI URL must not contain credentials; use the token or username and password settings")
+		return nil, errors.New("hbui: Homebridge UI URL must not contain credentials; use the username and password settings or a token source")
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("hbui: Homebridge UI URL must not have a query or fragment")
 	}
-	if cfg.Token == "" {
+	if cfg.TokenSource != nil {
+		if cfg.Username != "" || cfg.Password != "" {
+			return nil, errors.New("hbui: give either a token source or a username and password, not both")
+		}
+	} else {
 		if cfg.Username == "" {
-			return nil, errors.New("hbui: a Homebridge UI token, or a username and password, is required (username is missing)")
+			return nil, errors.New("hbui: a token source, or a username and password, is required (username is missing)")
 		}
 		if cfg.Password == "" {
-			return nil, errors.New("hbui: a Homebridge UI token, or a username and password, is required (password is missing)")
+			return nil, errors.New("hbui: a token source, or a username and password, is required (password is missing)")
 		}
 	}
 	if cfg.Timeout < 0 {
@@ -113,16 +108,19 @@ func New(cfg Config) (*Client, error) {
 	if hc == nil {
 		hc = &http.Client{}
 	}
-	return &Client{
-		base:        strings.TrimRight(raw, "/"),
-		host:        u.Host,
-		insecure:    insecureTransport(u),
-		staticToken: cfg.Token,
-		username:    cfg.Username,
-		password:    cfg.Password,
-		timeout:     timeout,
-		hc:          hc,
-	}, nil
+	c := &Client{
+		base:     strings.TrimRight(raw, "/"),
+		host:     u.Host,
+		insecure: insecureTransport(u),
+		src:      cfg.TokenSource,
+		timeout:  timeout,
+		hc:       hc,
+	}
+	if c.src == nil {
+		c.password = cfg.Password
+		c.src = newLoginSource(c, cfg.Username, cfg.Password)
+	}
+	return c, nil
 }
 
 // TransportWarning returns a warning to log at startup when credentials would
@@ -289,11 +287,11 @@ func (c *Client) decode(ctx context.Context, resp *http.Response, method, path s
 	return nil
 }
 
-// do sends an authenticated request. In login mode a 401 renews the session
-// (refresh, else a full login) and retries once. A non-2xx answer becomes an
-// *APIError. On success the caller closes the body.
+// do sends an authenticated request. A 401 invalidates the token and, if
+// the token source then offers a different one, retries once with it. A
+// non-2xx answer becomes an *APIError. On success the caller closes the body.
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	token, gen, err := c.currentToken(ctx)
+	token, err := c.token(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -301,16 +299,18 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized && c.staticToken == "" {
-		discard(resp)
-		if err := c.renew(ctx, gen); err != nil {
+	if resp.StatusCode == http.StatusUnauthorized {
+		c.src.Invalidate(token)
+		next, err := c.token(ctx)
+		if err != nil {
+			discard(resp)
 			return nil, err
 		}
-		if token, _, err = c.currentToken(ctx); err != nil {
-			return nil, err
-		}
-		if resp, err = c.send(ctx, method, path, body, token); err != nil {
-			return nil, err
+		if next != token {
+			discard(resp)
+			if resp, err = c.send(ctx, method, path, body, next); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -395,122 +395,41 @@ func discard(resp *http.Response) {
 	_ = resp.Body.Close()
 }
 
+// token asks the token source for a token and remembers it for scrubbing. A
+// source's error is passed on with any credential in its text removed.
+func (c *Client) token(ctx context.Context) (string, error) {
+	tok, err := c.src.Token(ctx)
+	if err != nil {
+		if msg := c.scrub(err.Error()); msg != err.Error() {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	if tok == "" {
+		return "", errors.New("the Homebridge UI token source returned an empty token")
+	}
+	c.mu.Lock()
+	if c.sent[0] != tok {
+		c.sent[1], c.sent[0] = c.sent[0], tok
+	}
+	c.mu.Unlock()
+	return tok, nil
+}
+
 // scrub removes this client's credentials from text that goes into an error.
 func (c *Client) scrub(s string) string {
 	c.mu.Lock()
-	token := c.token
+	sent := c.sent
 	c.mu.Unlock()
-	for _, secret := range []string{c.password, c.staticToken, token} {
+	secrets := []string{c.password, sent[0], sent[1]}
+	if ls, ok := c.src.(*loginSource); ok {
+		// The session token may be newer than anything sent yet.
+		secrets = append(secrets, ls.current())
+	}
+	for _, secret := range secrets {
 		if len(secret) >= minScrubLen {
 			s = strings.ReplaceAll(s, secret, redacted)
 		}
 	}
 	return s
-}
-
-// ── Authentication ──────────────────────────────────────────────
-
-// currentToken returns the token to send and its generation, logging in
-// first if there is no session yet.
-func (c *Client) currentToken(ctx context.Context) (string, uint64, error) {
-	if c.staticToken != "" {
-		return c.staticToken, 0, nil
-	}
-	for {
-		c.mu.Lock()
-		token, gen := c.token, c.gen
-		c.mu.Unlock()
-		if token != "" {
-			return token, gen, nil
-		}
-		if err := c.renew(ctx, gen); err != nil {
-			return "", 0, err
-		}
-	}
-}
-
-// renew replaces the token of generation stale. Concurrent callers share one
-// renewal, and a caller whose token another caller has already replaced
-// returns at once.
-func (c *Client) renew(ctx context.Context, stale uint64) error {
-	c.mu.Lock()
-	if c.gen != stale {
-		c.mu.Unlock()
-		return nil
-	}
-	r := c.renewal
-	if r == nil {
-		r = &renewal{done: make(chan struct{})}
-		c.renewal = r
-		old := c.token
-		// The renewal outlives a caller that gives up, since others may be
-		// waiting on it; each of its requests is still bounded by the timeout.
-		go c.runRenewal(context.WithoutCancel(ctx), r, old)
-	}
-	c.mu.Unlock()
-	select {
-	case <-r.done:
-		return r.err
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the Homebridge login: %w", ctx.Err())
-	}
-}
-
-func (c *Client) runRenewal(ctx context.Context, r *renewal, old string) {
-	token, err := "", error(nil)
-	if old != "" {
-		token, err = c.refresh(ctx, old)
-	}
-	if old == "" || err != nil {
-		token, err = c.login(ctx)
-	}
-	c.mu.Lock()
-	if err == nil {
-		c.token = token
-		c.gen++
-	}
-	r.err = err
-	c.renewal = nil
-	c.mu.Unlock()
-	close(r.done)
-}
-
-type tokenResponse struct {
-	AccessToken string `json:"access_token"`
-}
-
-func (c *Client) login(ctx context.Context) (string, error) {
-	const path = "/api/auth/login"
-	body, err := json.Marshal(map[string]string{"username": c.username, "password": c.password})
-	if err != nil {
-		return "", fmt.Errorf("hbui: cannot encode login request: %w", err)
-	}
-	token, err := c.tokenRequest(ctx, path, body, "")
-	if err != nil {
-		return "", fmt.Errorf("logging in to Homebridge: %w", err)
-	}
-	return token, nil
-}
-
-func (c *Client) refresh(ctx context.Context, old string) (string, error) {
-	return c.tokenRequest(ctx, "/api/auth/refresh", []byte("{}"), old)
-}
-
-func (c *Client) tokenRequest(ctx context.Context, path string, body []byte, bearer string) (string, error) {
-	resp, err := c.send(ctx, http.MethodPost, path, body, bearer)
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", c.apiError(resp, http.MethodPost, path)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var tr tokenResponse
-	if err := c.decode(ctx, resp, http.MethodPost, path, &tr); err != nil {
-		return "", err
-	}
-	if tr.AccessToken == "" {
-		return "", fmt.Errorf("no access_token in the Homebridge answer to POST %s", path)
-	}
-	return tr.AccessToken, nil
 }

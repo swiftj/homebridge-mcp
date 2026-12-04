@@ -52,8 +52,8 @@ func truncationNote(truncated bool) string {
 	return fmt.Sprintf("The log is longer than %d MB; only its last %d MB were read.", maxLogBytes>>20, maxLogBytes>>20)
 }
 
-func registerLogTools(s *mcp.Server, hb Homebridge) {
-	addTool(s, toolSpec{
+func registerLogTools(r *registry, hb Homebridge) {
+	addTool(r, toolSpec{
 		Name:  "get_recent_logs",
 		Title: "Recent log lines",
 		Description: "Show the end of the Homebridge log, without colour codes and with anything that looks like a credential masked. " +

@@ -37,6 +37,8 @@ type fakeUI struct {
 	refreshFails bool
 	// beforeRefresh, if set, runs at the start of POST /api/auth/refresh.
 	beforeRefresh func()
+	// beforeReject, if set, runs before a request with a bad token gets 401.
+	beforeReject func()
 	// routes handles every other path once the bearer token is accepted.
 	routes http.Handler
 }
@@ -100,6 +102,9 @@ func (f *fakeUI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		if _, ok := f.bearer(r); !ok {
 			f.unauthorized.Add(1)
+			if f.beforeReject != nil {
+				f.beforeReject()
+			}
 			http.Error(w, `{"message":"Unauthorized","statusCode":401}`, http.StatusUnauthorized)
 			return
 		}
@@ -178,6 +183,14 @@ func TestLoginFailureIsAPIError(t *testing.T) {
 	}
 }
 
+// staticSource always hands out the same token and cannot renew it.
+type staticSource string
+
+func static(tok string) staticSource { return staticSource(tok) }
+
+func (s staticSource) Token(context.Context) (string, error) { return string(s), nil }
+func (staticSource) Invalidate(string)                       {}
+
 func TestStaticTokenSentAndNotRefreshed(t *testing.T) {
 	var seen atomic.Value
 	var auths atomic.Int32
@@ -190,7 +203,7 @@ func TestStaticTokenSentAndNotRefreshed(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: srv.URL, Token: "static_token_value"})
+	c, err := New(Config{URL: srv.URL, TokenSource: static("static_token_value")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,8 +283,9 @@ func TestConcurrent401sShareOneRenewal(t *testing.T) {
 	}
 	f.expire()
 
-	// Hold the refresh until every caller has seen its 401, so all of them
-	// ask for a renewal while it is in flight.
+	// Hold every 401, and the refresh, until all callers have sent the
+	// expired token, so all of them invalidate it and ask for a token while
+	// one renewal is in flight.
 	allRejected := make(chan struct{})
 	base := f.unauthorized.Load()
 	go func() {
@@ -282,6 +296,7 @@ func TestConcurrent401sShareOneRenewal(t *testing.T) {
 		}
 	}()
 	f.beforeRefresh = func() { <-allRejected }
+	f.beforeReject = func() { <-allRejected }
 
 	var wg sync.WaitGroup
 	errs := make(chan error, callers)
@@ -305,7 +320,8 @@ func TestConcurrent401sShareOneRenewal(t *testing.T) {
 	}
 
 	// A caller whose stale token was already replaced does not renew again.
-	if err := c.renew(ctx, 0); err != nil {
+	c.src.Invalidate("tok1")
+	if _, err := c.Accessories(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if r := f.refreshes.Load(); r != 1 {
@@ -419,7 +435,7 @@ func TestTimeoutMessage(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	c, err := New(Config{URL: srv.URL, Token: "fixed_token_1234", Timeout: 50 * time.Millisecond})
+	c, err := New(Config{URL: srv.URL, TokenSource: static("fixed_token_1234"), Timeout: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +451,7 @@ func TestTimeoutMessage(t *testing.T) {
 	// The caller's own cancellation is reported as such.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c2, _ := New(Config{URL: srv.URL, Token: "fixed_token_1234"})
+	c2, _ := New(Config{URL: srv.URL, TokenSource: static("fixed_token_1234")})
 	_, err = c2.Accessories(ctx)
 	if err == nil || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "cancelled (GET /api/accessories)") {
 		t.Errorf("cancelled: err = %v", err)
@@ -449,7 +465,7 @@ func TestTimeoutWhileStreamingBody(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
-	c, _ := New(Config{URL: srv.URL, Token: "fixed_token_1234", Timeout: 50 * time.Millisecond})
+	c, _ := New(Config{URL: srv.URL, TokenSource: static("fixed_token_1234"), Timeout: 50 * time.Millisecond})
 	_, err := c.LogTail(context.Background(), 1024, false)
 	if err == nil || !strings.Contains(err.Error(), "no answer from Homebridge within 50ms (GET /api/platform-tools/hb-service/log/download)") {
 		t.Fatalf("err = %v", err)
@@ -641,16 +657,16 @@ func TestNewValidation(t *testing.T) {
 		cfg  Config
 		want string
 	}{
-		{"no url", Config{Token: "t"}, "URL is required"},
-		{"bad url", Config{URL: "http://[::1", Token: "t"}, "not a valid URL"},
-		{"ftp", Config{URL: "ftp://example.com", Token: "t"}, "http or https"},
-		{"no scheme", Config{URL: "127.0.0.1:8581", Token: "t"}, ""},
-		{"no host", Config{URL: "http://", Token: "t"}, "no host"},
-		{"userinfo", Config{URL: "http://u:p@127.0.0.1:8581", Token: "t"}, "must not contain credentials"},
-		{"query", Config{URL: "http://127.0.0.1:8581?x=1", Token: "t"}, "query"},
+		{"no url", Config{TokenSource: static("t")}, "URL is required"},
+		{"bad url", Config{URL: "http://[::1", TokenSource: static("t")}, "not a valid URL"},
+		{"ftp", Config{URL: "ftp://example.com", TokenSource: static("t")}, "http or https"},
+		{"no scheme", Config{URL: "127.0.0.1:8581", TokenSource: static("t")}, ""},
+		{"no host", Config{URL: "http://", TokenSource: static("t")}, "no host"},
+		{"userinfo", Config{URL: "http://u:p@127.0.0.1:8581", TokenSource: static("t")}, "must not contain credentials"},
+		{"query", Config{URL: "http://127.0.0.1:8581?x=1", TokenSource: static("t")}, "query"},
 		{"no creds", Config{URL: "http://127.0.0.1:8581"}, "username is missing"},
 		{"no password", Config{URL: "http://127.0.0.1:8581", Username: "admin"}, "password is missing"},
-		{"negative timeout", Config{URL: "http://127.0.0.1:8581", Token: "t", Timeout: -time.Second}, "timeout"},
+		{"negative timeout", Config{URL: "http://127.0.0.1:8581", TokenSource: static("t"), Timeout: -time.Second}, "timeout"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -713,7 +729,7 @@ func TestTransportWarning(t *testing.T) {
 		"http://localhost.example.com/": true,
 	}
 	for url, wantWarn := range cases {
-		c, err := New(Config{URL: url, Token: "t"})
+		c, err := New(Config{URL: url, TokenSource: static("t")})
 		if err != nil {
 			t.Fatalf("%s: %v", url, err)
 		}
@@ -756,7 +772,7 @@ func TestNoSecretsInErrors(t *testing.T) {
 		t.Errorf("expected the echoed password to be redacted: %v", err)
 	}
 
-	c, _ = New(Config{URL: echo.URL, Token: token})
+	c, _ = New(Config{URL: echo.URL, TokenSource: static(token)})
 	_, err = c.Accessories(context.Background())
 	check("token echo", err)
 

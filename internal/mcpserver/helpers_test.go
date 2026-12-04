@@ -45,7 +45,7 @@ func TestToolsAcceptExtraArguments(t *testing.T) {
 }
 
 func TestAddToolRequiresHints(t *testing.T) {
-	s := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+	s := newRegistry(mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil), adminOptions)
 	h := func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return nil, nil, nil
 	}

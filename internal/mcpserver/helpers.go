@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
 
@@ -71,6 +73,10 @@ type toolSpec struct {
 	Description string
 	// Hints is required.
 	Hints hints
+	// Scope is what a session needs to see the tool. Zero means read, which
+	// only read-only tools may use: a tool that changes something must say
+	// whether it needs control or admin.
+	Scope auth.Scope
 	// Input is the JSON Schema of the arguments. Nil means the tool takes
 	// none. Extra arguments are ignored rather than refused, so a client
 	// that sends an unknown optional argument still works.
@@ -86,21 +92,40 @@ type toolSpec struct {
 // emptyInput accepts any arguments object.
 var emptyInput = map[string]any{"type": "object"}
 
-// addTool registers a typed tool. It panics on a spec that does not state its
-// hints or that returns structured content without an explicit schema, so the
-// mistake shows up in the first test that builds the server.
-func addTool[In, Out any](s *mcp.Server, spec toolSpec, h mcp.ToolHandlerFor[In, Out]) {
+// addTool registers a typed tool if the session's scope allows it. It panics
+// on a spec that does not state its hints or scope, or that returns
+// structured content without an explicit schema, so the mistake shows up in
+// the first test that builds the server. Tools that are not read-only are
+// audited.
+func addTool[In, Out any](r *registry, spec toolSpec, h mcp.ToolHandlerFor[In, Out]) {
 	if !spec.Hints.set {
 		panic(fmt.Sprintf("mcpserver: tool %q does not declare its hints", spec.Name))
 	}
+	need := spec.Scope
+	switch {
+	case need == 0 && spec.Hints.readOnly:
+		need = auth.ScopeRead
+	case need == 0:
+		panic(fmt.Sprintf("mcpserver: tool %q changes something but does not declare its scope", spec.Name))
+	case !need.Valid():
+		panic(fmt.Sprintf("mcpserver: tool %q declares an invalid scope", spec.Name))
+	case !spec.Hints.readOnly && need == auth.ScopeRead:
+		panic(fmt.Sprintf("mcpserver: tool %q changes something but declares read scope", spec.Name))
+	}
 	if spec.Output == nil && reflect.TypeFor[Out]() != reflect.TypeFor[any]() {
 		panic(fmt.Sprintf("mcpserver: tool %q returns structured content without an output schema", spec.Name))
+	}
+	if !r.scope.Allows(need) {
+		return
 	}
 	input := spec.Input
 	if input == nil {
 		input = emptyInput
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	if !spec.Hints.readOnly {
+		h = audited(r, spec.Name, h)
+	}
+	mcp.AddTool(r.server, &mcp.Tool{
 		Name:         spec.Name,
 		Title:        spec.Title,
 		Description:  spec.Description,
@@ -122,6 +147,12 @@ func handle[In, Out any](action string, fn handlerFunc[In, Out]) mcp.ToolHandler
 		res, out, err := fn(ctx, req, in)
 		if err != nil {
 			var zero Out
+			if ir, ok := errors.AsType[*inputRequiredError](err); ok {
+				return ir.result, zero, nil
+			}
+			if nc, ok := errors.AsType[*notConfirmedError](err); ok {
+				return textResult(nc.Error()), zero, nil
+			}
 			return errorResult(failureText(action, err)), zero, nil
 		}
 		return res, out, nil

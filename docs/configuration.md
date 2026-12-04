@@ -11,30 +11,30 @@ Settings come from flags; each flag also has an environment variable, and the fl
 | Flag | Environment | Default | Status | Meaning |
 |---|---|---|---|---|
 | `-http` | | off | built | Serve Streamable HTTP instead of stdio |
-| `-host` | `HOMEBRIDGE_MCP_HOST` | `127.0.0.1` | built (flag) | Listen address with `-http` |
-| `-port` | `HOMEBRIDGE_MCP_PORT` | `8582` | built (flag) | Listen port with `-http` |
-| `-tls-cert`, `-tls-key` | `HOMEBRIDGE_MCP_TLS_CERT`, `HOMEBRIDGE_MCP_TLS_KEY` | none | planned | Serve HTTPS |
-| | `HOMEBRIDGE_MCP_TOKEN` | none | built | One HTTP token with `admin` scope |
-| `-tokens-file` | `HOMEBRIDGE_MCP_TOKENS_FILE` | `<data-dir>/tokens.json` | planned | Named, scoped tokens ([security.md](security.md#authentication)) |
-| `-allowed-origins` | `HOMEBRIDGE_MCP_ALLOWED_ORIGINS` | none | planned | Extra browser origins allowed, comma-separated |
-| `-read-only` | `HOMEBRIDGE_MCP_READ_ONLY` | off | planned | Cap every session at `read` |
-| `-allow-secrets` | `HOMEBRIDGE_MCP_ALLOW_SECRETS` | off | planned | Allow `includeSecrets` for admin sessions |
-| `-elicitation` | `HOMEBRIDGE_MCP_ELICITATION` | on | planned | Ask for confirmation of destructive tools |
-| `-data-dir` | `HOMEBRIDGE_MCP_DATA_DIR` | `/var/lib/homebridge-mcp` (Linux), `~/Library/Application Support/homebridge-mcp` (macOS) | planned | State ([services.md](services.md#data-directory)) |
+| `-host` | `HOMEBRIDGE_MCP_HOST` | `127.0.0.1` | built | Listen address with `-http` |
+| `-port` | `HOMEBRIDGE_MCP_PORT` | `8582` | built | Listen port with `-http` |
+| `-tls-cert`, `-tls-key` | `HOMEBRIDGE_MCP_TLS_CERT`, `HOMEBRIDGE_MCP_TLS_KEY` | none | built | Serve HTTPS |
+| | `HOMEBRIDGE_MCP_TOKEN` | none | built | One HTTP token with `admin` scope, named `default` in the audit log |
+| `-tokens-file` | `HOMEBRIDGE_MCP_TOKENS_FILE` | `<data-dir>/tokens.json` | built | Named, scoped tokens ([security.md](security.md#authentication)) |
+| `-allowed-origins` | `HOMEBRIDGE_MCP_ALLOWED_ORIGINS` | none | built | Extra browser origins allowed, comma-separated |
+| `-read-only` | `HOMEBRIDGE_MCP_READ_ONLY` | off | built | Cap every session at `read` |
+| `-allow-secrets` | `HOMEBRIDGE_MCP_ALLOW_SECRETS` | off | built | Allow `includeSecrets` for admin sessions |
+| `-elicitation` | `HOMEBRIDGE_MCP_ELICITATION` | on | built | Ask for confirmation of destructive tools |
+| `-data-dir` | `HOMEBRIDGE_MCP_DATA_DIR` | `/var/lib/homebridge-mcp` (Linux), `~/Library/Application Support/homebridge-mcp` (macOS) | built | State ([services.md](services.md#data-directory)) |
 | `-version` | | | built | Print the version and exit |
 
 ### Homebridge UI access
 
 | Flag | Environment | Default | Status | Meaning |
 |---|---|---|---|---|
-| `-ui-url` | `HOMEBRIDGE_URL` | `http://127.0.0.1:8581` | built (env) | The Homebridge UI |
+| `-ui-url` | `HOMEBRIDGE_URL` | `http://127.0.0.1:8581` | built | The Homebridge UI |
 | | `HOMEBRIDGE_USERNAME`, `HOMEBRIDGE_PASSWORD` | none | built | Log in as this Homebridge UI user |
-| `-ui-password-file` | `HOMEBRIDGE_PASSWORD_FILE` | none | planned | Read the password from a file instead |
-| `-ui-auth` | `HOMEBRIDGE_UI_AUTH` | `password` | planned | `password`, `helper` (service tokens through the privileged helper) or `secrets-file` |
-| `-ui-secrets-file` | `HOMEBRIDGE_UI_SECRETS_FILE` | `<storage>/.uix-secrets` | planned | The Homebridge UI's key, for `secrets-file` and for the helper |
-| `-ui-timeout` | `HOMEBRIDGE_UI_TIMEOUT` | `30s` | planned | Per-request timeout |
+| `-ui-password-file` | `HOMEBRIDGE_PASSWORD_FILE` | none | built | Read the password from a file instead |
+| `-ui-auth` | `HOMEBRIDGE_UI_AUTH` | `password` | built | `password`, `helper` (service tokens through the privileged helper) or `secrets-file` |
+| `-ui-secrets-file` | `HOMEBRIDGE_UI_SECRETS_FILE` | `/var/lib/homebridge/.uix-secrets` | built | The Homebridge UI's key, for `secrets-file`; when set, its directory is passed to the helper |
+| `-ui-timeout` | `HOMEBRIDGE_UI_TIMEOUT` | `30s` | built | Per-request timeout |
 
-`HOMEBRIDGE_TOKEN` (a fixed Homebridge UI token) works today but will be removed: the Homebridge UI issues no long-lived tokens, so a fixed one stops working within hours.
+There is no setting for a fixed Homebridge UI token: the Homebridge UI issues no long-lived tokens, so a fixed one would stop working within hours.
 
 ### Services
 
@@ -45,7 +45,7 @@ Settings come from flags; each flag also has an environment variable, and the fl
 | `-history-days` | `HOMEBRIDGE_MCP_HISTORY_DAYS` | `7` | planned | Recorder retention |
 | `-metrics` | `HOMEBRIDGE_MCP_METRICS` | off | planned | Serve `/metrics` |
 | `-metrics-public` | `HOMEBRIDGE_MCP_METRICS_PUBLIC` | off | planned | `/metrics` without a token (loopback listener only) |
-| `-helper` | `HOMEBRIDGE_MCP_HELPER` | `sudo -n /usr/local/bin/homebridge-mcp helper` | planned | How privileged operations are run (below) |
+| `-helper` | `HOMEBRIDGE_MCP_HELPER` | `sudo -n /usr/local/bin/homebridge-mcp helper` | built | How privileged operations are run (below) |
 
 Notification channels and alert rules are set with tools ([tools.md](tools.md#notifications-and-alerts)) and stored in the data directory, not in flags.
 
@@ -64,7 +64,8 @@ The Homebridge UI has no API keys. There are two ways for this server to authent
 
 - An **admin** user is needed for config, server, plugin, backup and log-download routes, which covers most tools.
 - A **non-admin** user is enough for a deployment limited to `read` and `control` without logs: accessories, status, child bridges and metrics are open to any Homebridge UI user. Tools that need admin then report that the Homebridge UI refused them.
-- The Homebridge UI locks out a username and address after 10 failed logins in 5 minutes; the server stops retrying after a refused login instead of adding to the count.
+- The Homebridge UI locks out a username and address after 10 failed logins in 5 minutes; after a refused login the server makes no further login attempt for 5 minutes instead of adding to the count.
+- The password comes from `HOMEBRIDGE_PASSWORD` or from `-ui-password-file`, which must not be readable by other users.
 
 **Homebridge's insecure mode** must be on for accessory listing, control and live updates (hb-service turns it on by default). Without it those tools report the reason.
 
@@ -116,7 +117,7 @@ WantedBy=multi-user.target
 ```
 
 4. Put settings in `/etc/default/homebridge-mcp`, mode `0600`, owned by root (systemd reads it before dropping privileges).
-5. `systemctl enable --now homebridge-mcp`, then add a token: `sudo -u homebridge-mcp homebridge-mcp token add laptop admin`.
+5. Add a token, then start the service (HTTP mode refuses to start without one): `sudo -u homebridge-mcp homebridge-mcp token add laptop admin`, then `systemctl enable --now homebridge-mcp`. `token list` and `token revoke <name>` manage tokens; a running server picks up changes to the tokens file within a second.
 
 The unit deliberately does not depend on `homebridge.service`, so it stays up while Homebridge restarts. It cannot use `NoNewPrivileges` or `ProtectSystem=strict`: both would also bind the privileged helper, which must write to the Homebridge install.
 
@@ -145,7 +146,7 @@ The helper re-validates every argument (npm naming rules for plugin names, semve
 
 | Helper operation | Runs | Used by |
 |---|---|---|
-| `mint-ui-token` | Reads the Homebridge UI's key and prints one service token valid for 5 minutes | Homebridge UI access (`-ui-auth helper`) |
+| `mint-ui-token [<storage>]` | Reads the Homebridge UI's key and prints one admin service token valid for 5 minutes. `<storage>` defaults to `/var/lib/homebridge`; it must be a known layout (`/var/lib/homebridge` on Linux, `/Users/<user>/.homebridge` on macOS), and neither it nor the key file may be a symbolic link | Homebridge UI access (`-ui-auth helper`) (built) |
 | `npm-install <name> <version>`, `npm-uninstall <name>` | npm as the Homebridge service user, in the Homebridge storage directory | Plugin jobs when the Homebridge UI is down |
 | `apt-upgrade-homebridge <version>` | `apt-get install --only-upgrade homebridge=<version>` after an apt update | `update_homebridge`, `upgrade_node` (apt) |
 | `apt-snapshot`, `apt-restore <snapshot>` | Archive and restore `/opt/homebridge`, hold or unhold the package | apt rollback |

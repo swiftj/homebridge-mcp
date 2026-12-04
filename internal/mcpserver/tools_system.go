@@ -257,8 +257,8 @@ func isoTime(ms float64) (string, error) {
 	return t.Format("2006-01-02T15:04:05.000Z"), nil
 }
 
-func registerSystemTools(s *mcp.Server, hb Homebridge) {
-	addTool(s, toolSpec{
+func registerSystemTools(r *registry, hb Homebridge) {
+	addTool(r, toolSpec{
 		Name:  "get_system_info",
 		Title: "Host system info",
 		Description: "Report how busy the Homebridge host is: CPU load (current, recent average and peak) and temperature, " +

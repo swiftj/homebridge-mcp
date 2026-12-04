@@ -3,6 +3,7 @@ package mcpserver
 
 import (
 	"context"
+	"log/slog"
 	"runtime"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -40,6 +41,9 @@ type Options struct {
 	// Audit receives every call of a tool that is not read-only. Nil
 	// disables auditing.
 	Audit audit.Sink
+	// Logger receives failures that must not fail a call, such as an audit
+	// write error. Nil discards them.
+	Logger *slog.Logger
 }
 
 // scope is the session's effective scope.
@@ -76,7 +80,7 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 	})
 
 	if hb != nil {
-		registerHomebridgeTools(s, hb)
+		registerHomebridgeTools(newRegistry(s, opts), hb)
 	}
 	return s
 }

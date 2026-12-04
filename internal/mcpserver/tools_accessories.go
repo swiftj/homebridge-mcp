@@ -215,8 +215,8 @@ type accessoryInput struct {
 	UniqueID string `json:"uniqueId"`
 }
 
-func registerAccessoryTools(s *mcp.Server, hb Homebridge) {
-	addTool(s, toolSpec{
+func registerAccessoryTools(r *registry, hb Homebridge) {
+	addTool(r, toolSpec{
 		Name:  "list_accessories",
 		Title: "List accessories",
 		Description: "List the live accessories, one entry per service, each with its uniqueId, service name, type, manufacturer, model " +
@@ -245,7 +245,7 @@ func registerAccessoryTools(s *mcp.Server, hb Homebridge) {
 		return res, list, err
 	}))
 
-	addTool(s, toolSpec{
+	addTool(r, toolSpec{
 		Name:  "get_accessory",
 		Title: "Get accessory",
 		Description: "Return one accessory in full: every characteristic with its current value, format, unit, range, step, " +

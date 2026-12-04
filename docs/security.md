@@ -48,11 +48,14 @@ A tool the session's scope does not allow is not registered for that session, so
 
 ## Origin checks
 
-Requests with an `Origin` header are refused with 403 unless the origin is loopback, one of the server's own addresses, or listed in `-allowed-origins`. Requests without `Origin` (every non-browser MCP client) are unaffected.
+Requests with an `Origin` header are refused with 403 unless the origin is loopback, one of the server's own addresses, or listed in `-allowed-origins`. Requests without `Origin` (every non-browser MCP client) are unaffected, unless `Sec-Fetch-Site` says `cross-site` or `same-site`.
+
+- "Own address" means the IP address the connection arrived on, given as the request's host. A DNS name is not accepted as the server's own, because under DNS rebinding an attacker's name can point at this server; list names in `-allowed-origins`.
+- The origin is checked before the token, so a web page cannot use bad tokens to get the user's own address throttled.
 
 ## Bad-token throttling
 
-After 5 failed authentications from one client address, further requests from that address get 429 with `Retry-After`. The lockout starts at 1 second and doubles on each further failure, up to 5 minutes. A successful authentication resets the address. State is in memory and bounded (oldest addresses are evicted first).
+After 5 failed authentications from one client address, further requests from that address get 429 with `Retry-After`. The lockout starts at 1 second and doubles on each further failure, up to 5 minutes. A successful authentication resets the address. Requests refused during a lockout do not extend it. The address is the connection's, never `X-Forwarded-For`. State is in memory and bounded: at most 4096 addresses, each forgotten 15 minutes after its last failure, the least recently failed evicted first.
 
 ## Sessions
 
@@ -63,6 +66,10 @@ After 5 failed authentications from one client address, further requests from th
 ## Confirmation
 
 Tools marked destructive ask the user to confirm through MCP elicitation before acting, when the client supports elicitation. The question states exactly what will happen (for example "Unlock Front Door"). A declined or cancelled confirmation returns a result starting `Not run:` and is audited as not confirmed. Dry runs never ask. Clients without elicitation rely on their own approval of destructive tools, which the annotations request.
+
+- The question is sent as a multi-round-trip input request: the first call returns it, and the client retries the call with the user's answer. Clients on older protocol versions are asked directly instead; the outcome is the same.
+- An answer counts only together with the request state the server issued with the question. That state is signed with a per-process key, names the token, the tool and the exact question, and expires after 10 minutes. An answer sent without being asked, or for a different action, is not taken as confirmation: the server asks again.
+- `-elicitation=false` turns confirmation off for clients that cannot show the question well.
 
 ## Accessory safety
 
@@ -95,6 +102,7 @@ Every tool that changes configuration or software:
 - Every call of a non-read-only tool is appended to `<data-dir>/audit.jsonl`: time, tool, redacted arguments, outcome, error (masked, at most 500 characters), whether the user declined confirmation, session id, client name and version, token name and scope.
 - Rotated at 5 MB; 3 old files are kept.
 - A failure to write the audit log never fails the call it records, but is logged.
+- The server refuses to start if it cannot open the audit log. Calls over stdio are recorded with the principal `stdio`.
 - There is no tool to change or disable the audit log.
 
 ## Host privilege

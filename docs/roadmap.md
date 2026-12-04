@@ -10,7 +10,7 @@ Build order. Each phase ends with `make` passing (lint, tests, static builds for
 - Tool conventions: declared hints, explicit loose output schemas, error results, untrusted-data wrapping.
 - Tools: `get_mcp_server_info`, `get_homebridge_status`, `get_server_status`, `get_system_info`, `list_accessories`, `get_accessory`, `get_recent_logs`.
 
-## 2. Security core
+## 2. Security core (done)
 
 Everything [security.md](security.md) requires before any write tool exists.
 
@@ -20,7 +20,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - Confirmation through elicitation for destructive tools.
 - Data directory with atomic writes; audit log with rotation.
 - TLS options for the HTTP listener.
-- Homebridge UI authentication as documented in [configuration.md](configuration.md#homebridge-ui-access): service tokens signed with the UI's key, or username and password. The current static `HOMEBRIDGE_TOKEN` option goes, since the Homebridge UI issues no long-lived tokens.
+- Homebridge UI authentication as documented in [configuration.md](configuration.md#homebridge-ui-access): service tokens signed with the UI's key, or username and password. Service tokens come from the privileged helper's `mint-ui-token` (the only helper operation so far) or, for a server running as the Homebridge user, straight from the key file. The static `HOMEBRIDGE_TOKEN` option is gone, since the Homebridge UI issues no long-lived tokens.
 
 ## 3. Remaining read tools
 

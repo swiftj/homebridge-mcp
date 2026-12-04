@@ -36,8 +36,8 @@ func withoutPairing(status map[string]any) map[string]any {
 	return out
 }
 
-func registerServerTools(s *mcp.Server, hb Homebridge) {
-	addTool(s, toolSpec{
+func registerServerTools(r *registry, hb Homebridge) {
+	addTool(r, toolSpec{
 		Name:  "get_homebridge_status",
 		Title: "Homebridge status",
 		Description: "Report whether Homebridge is running: status is up, pending (starting or restarting) or down. " +
@@ -56,7 +56,7 @@ func registerServerTools(s *mcp.Server, hb Homebridge) {
 		return res, out, err
 	}))
 
-	addTool(s, toolSpec{
+	addTool(r, toolSpec{
 		Name:  "get_server_status",
 		Title: "Server information",
 		Description: "Describe the environment Homebridge runs in: Node.js version, operating system, service user, " +

@@ -64,7 +64,9 @@ type Authenticator interface {
 // NewStatic returns an Authenticator that accepts one token as the principal
 // name with scope. It backs HOMEBRIDGE_MCP_TOKEN.
 //
-// Contract stub: the tokens work replaces this body.
+// Only the SHA-256 of token is kept. An empty token, given here or presented
+// later, matches nothing, so callers should refuse an empty token before
+// calling NewStatic rather than rely on it failing.
 func NewStatic(name string, scope Scope, token string) Authenticator {
-	panic("auth: NewStatic not implemented")
+	return newStatic(name, scope, token)
 }
