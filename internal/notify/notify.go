@@ -1,0 +1,268 @@
+// Package notify holds notification channels and alert rules
+// (docs/services.md, Watchdog and notifications) and sends messages.
+//
+// Two parts:
+//
+//   - The store: <data-dir>/notifications.json, {"version": 1, "channels":
+//     {...}, "rules": {...}}, mode 0600, written with fsutil's atomic write
+//     after every change, its directory created 0700 when missing. The
+//     store keeps the file in memory and is safe for concurrent use. Rules
+//     never stored keep their defaults (DefaultRules); a stored rule is
+//     merged over its default, so a new field gets its default.
+//   - Sending: Sender.Send delivers one Message to one Channel over HTTPS
+//     (ntfy, pushover, telegram, webhook) or SMTP (email).
+//
+// Channel secrets are stored in the file in plain text (it is readable by
+// the server user only) and never returned by Redacted; a settings value of
+// "__REDACTED__" given to SetChannel keeps the stored secret.
+package notify
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+)
+
+// Channel types; one channel of each type at most, named by its type.
+const (
+	TypeNtfy     = "ntfy"
+	TypePushover = "pushover"
+	TypeTelegram = "telegram"
+	TypeWebhook  = "webhook"
+	TypeEmail    = "email"
+)
+
+// Types lists the channel types in display order.
+var Types = []string{TypeWebhook, TypeNtfy, TypePushover, TypeTelegram, TypeEmail}
+
+// Redacted is the placeholder for a secret.
+const Redacted = "__REDACTED__"
+
+// Channel is one notification channel.
+//
+// Settings per type (all strings; unknown keys are refused):
+//
+//   - ntfy: "url" (required, https, the topic URL such as
+//     https://ntfy.sh/my-topic), "token" (optional, secret; sent as
+//     "Authorization: Bearer").
+//   - pushover: "appToken" and "userKey" (required, secrets; 30
+//     characters [A-Za-z0-9]). Posted to https://api.pushover.net/1/messages.json.
+//   - telegram: "botToken" (required, secret, "<digits>:<35+ chars
+//     [A-Za-z0-9_-]>"), "chatId" (required, an integer, may be negative,
+//     or "@channelname"). Posted to https://api.telegram.org/bot<token>/sendMessage.
+//   - webhook: "url" (required, https, or http to a loopback address),
+//     "secretHeader" (optional, "Name: value"; the value is secret; the
+//     name a valid header token not in the hop-by-hop or Host/Content-*
+//     set).
+//   - email: "host" (required), "port" (required, 1-65535), "username"
+//     and "password" (optional together; password secret), "from"
+//     (required, an address), "to" (required, comma-separated addresses,
+//     at most 10), "tls" ("starttls" (default) or "tls"). Plain SMTP is
+//     never used: STARTTLS must succeed, and the server certificate is
+//     verified.
+//
+// URLs: no user info, no fragment, at most 2048 bytes; https only except
+// webhook to loopback. Every value at most 2048 bytes, no control
+// characters.
+type Channel struct {
+	Type     string            `json:"type"`
+	Enabled  bool              `json:"enabled"`
+	Settings map[string]string `json:"settings"`
+	// Updated is when the channel was last set.
+	Updated time.Time `json:"updated"`
+}
+
+// SecretKeys returns the secret settings of a channel type.
+func SecretKeys(typ string) []string {
+	panic("not implemented")
+}
+
+// ValidateChannel checks a channel's type and settings as Channel
+// describes, after Restore. Errors name the setting and say what is
+// expected, never echoing a secret value.
+func ValidateChannel(c Channel) error {
+	panic("not implemented")
+}
+
+// RedactChannel returns c with every secret setting that is set replaced
+// by Redacted (a copy; c is unchanged). Webhook "secretHeader" keeps its
+// name: "X-Token: __REDACTED__".
+func RedactChannel(c Channel) Channel {
+	panic("not implemented")
+}
+
+// Rule names.
+const (
+	RuleHomebridgeDown        = "homebridge_down"
+	RuleChildBridgeCrashLoop  = "child_bridge_crash_loop"
+	RuleUpgradeFailed         = "upgrade_failed"
+	RuleAccessoryUnresponsive = "accessory_unresponsive"
+	RuleLowDisk               = "low_disk"
+	RuleHighMemory            = "high_memory"
+	RuleNewError              = "new_error"
+)
+
+// RuleNames lists the rules in display order.
+var RuleNames = []string{RuleHomebridgeDown, RuleChildBridgeCrashLoop, RuleUpgradeFailed,
+	RuleAccessoryUnresponsive, RuleLowDisk, RuleHighMemory, RuleNewError}
+
+// QuietHours is a daily local-time window ("HH:MM", 24-hour) in which
+// notifications are held back; End before Start wraps past midnight. Equal
+// Start and End are refused.
+type QuietHours struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// Rule is one alert rule. What Threshold and ForMinutes mean depends on
+// the rule:
+//
+//	homebridge_down          ForMinutes 2 (down at least this long); Threshold unused (0)
+//	child_bridge_crash_loop  Threshold 3 crashes within ForMinutes 10
+//	upgrade_failed           both unused (0); fires on every failed or rolled-back software job
+//	accessory_unresponsive   ForMinutes 30 (unreachable at least this long); Threshold unused (0)
+//	low_disk                 Threshold 10 (percent free below); also below 1 GiB free; ForMinutes 0
+//	high_memory              Threshold 90 (percent used above) for ForMinutes 10
+//	new_error                both unused (0); a log error signature not seen in the 7 days before
+//
+// Ranges: Threshold 0-100 (crash count 2-100); ForMinutes 0-1440;
+// CooldownMinutes 0-10080 (default 60). Enabled defaults true except
+// new_error.
+type Rule struct {
+	Name            string      `json:"name"`
+	Enabled         bool        `json:"enabled"`
+	Threshold       float64     `json:"threshold"`
+	ForMinutes      int         `json:"forMinutes"`
+	CooldownMinutes int         `json:"cooldownMinutes"`
+	QuietHours      *QuietHours `json:"quietHours,omitempty"`
+}
+
+// DefaultRules returns every rule with its defaults, in RuleNames order.
+func DefaultRules() []Rule {
+	panic("not implemented")
+}
+
+// ValidateRule checks a rule's name and ranges as Rule describes.
+func ValidateRule(r Rule) error {
+	panic("not implemented")
+}
+
+// InQuiet reports whether t (in t's location) is inside q. Nil q is never
+// quiet.
+func InQuiet(q *QuietHours, t time.Time) bool {
+	panic("not implemented")
+}
+
+// Store is notifications.json.
+type Store struct {
+	// unexported fields
+}
+
+// Open reads path, or starts empty when it does not exist. A file that
+// does not parse, is not a regular file, or is larger than 1 MiB is an
+// error; so are invalid stored channels or rules.
+func Open(path string) (*Store, error) {
+	panic("not implemented")
+}
+
+// Channels returns the stored channels (with secrets), sorted by Types
+// order.
+func (s *Store) Channels() []Channel {
+	panic("not implemented")
+}
+
+// Channel returns one stored channel (with secrets).
+func (s *Store) Channel(typ string) (Channel, bool) {
+	panic("not implemented")
+}
+
+// SetChannel validates and stores c (replacing any channel of that type)
+// and returns what was stored. Settings equal to Redacted are taken from
+// the stored channel of that type; when it has no such setting that is an
+// error. Updated is set to now.
+func (s *Store) SetChannel(c Channel) (Channel, error) {
+	panic("not implemented")
+}
+
+// RemoveChannel removes a channel; false when there was none.
+func (s *Store) RemoveChannel(typ string) (bool, error) {
+	panic("not implemented")
+}
+
+// Rules returns every rule, stored values over defaults, in RuleNames
+// order.
+func (s *Store) Rules() []Rule {
+	panic("not implemented")
+}
+
+// Rule returns one rule (stored over default); false for an unknown name.
+func (s *Store) Rule(name string) (Rule, bool) {
+	panic("not implemented")
+}
+
+// SetRule validates and stores r.
+func (s *Store) SetRule(r Rule) error {
+	panic("not implemented")
+}
+
+// Severity of a message.
+const (
+	SeverityInfo     = "info"
+	SeverityWarning  = "warning"
+	SeverityCritical = "critical"
+	SeverityResolved = "resolved"
+)
+
+// Message is one notification.
+type Message struct {
+	// Title is one line, at most 200 bytes after trimming (cut with "…").
+	Title string
+	// Body is plain text, at most 4000 bytes (cut with "…").
+	Body     string
+	Severity string
+	// Time is when the event happened.
+	Time time.Time
+	// Tags are short labels ("homebridge", "rule:low_disk").
+	Tags []string
+}
+
+// ErrDisabled is returned by Send for a disabled channel.
+var ErrDisabled = errors.New("the channel is disabled")
+
+// Sender sends messages.
+type Sender struct {
+	// HTTP is the client for the HTTP channels; nil means a client with a
+	// 15 s timeout that refuses redirects.
+	HTTP *http.Client
+	// SMTP sends one email; nil means the standard library's net/smtp
+	// with STARTTLS or implicit TLS as the channel says, a 30 s timeout
+	// and certificate verification.
+	SMTP func(ctx context.Context, c Channel, from string, to []string, msg []byte) error
+	// Endpoints replace the fixed service URLs in tests: "pushover" and
+	// "telegram" base URLs. Empty means the real ones.
+	PushoverURL, TelegramURL string
+}
+
+// Send delivers msg on c (which must be valid and enabled). The payload per
+// type:
+//
+//   - ntfy: POST to the URL, body the message body, headers "Title",
+//     "Priority" (5 critical, 4 warning, 3 otherwise), "Tags".
+//   - pushover: form POST token, user, title, message, priority (1
+//     critical, 0 otherwise), timestamp.
+//   - telegram: JSON POST {chat_id, text: "<title>\n\n<body>"}, no parse
+//     mode (plain text, so nothing in a message is interpreted).
+//   - webhook: JSON POST {"title", "body", "severity", "time" (RFC 3339),
+//     "tags", "source": "homebridge-mcp"}, plus the secret header.
+//   - email: a text/plain UTF-8 message with Subject (the title,
+//     RFC 2047 encoded when not ASCII), From, To, Date, Message-ID; CR and
+//     LF are removed from header values.
+//
+// A non-2xx answer is an error naming the status (and, for telegram and
+// pushover, their error description, at most 200 bytes); errors never
+// contain a secret (URLs with a token in the path are reported without
+// it). Responses are read up to 64 KiB.
+func (s *Sender) Send(ctx context.Context, c Channel, msg Message) error {
+	panic("not implemented")
+}
