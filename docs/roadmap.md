@@ -69,6 +69,6 @@ Everything [security.md](security.md) requires before any write tool exists.
 - Prometheus `/metrics`.
 - Still to do: send through each real service once (ntfy with its `Title` and `Tags` headers in RFC 2047 and a bearer token; Pushover's 1024-character limit and its error JSON; Telegram's 4096 limit, error `description` and a numeric `chat_id`; SMTP with STARTTLS and with implicit TLS on a real provider, PLAIN login and the "localhost" greeting, and how mail clients show the quoted-printable body), and read `GET /api/auth/settings` on the real Homebridge UI with the server's user. Planned metrics: child bridge uptime, restart and crash counters, recorder poll duration and errors.
 
-## 11. Prompts
+## 11. Prompts (done)
 
 All prompts in [tools.md](tools.md#prompts), each tested by checking that every tool it names exists and that its arguments are validated.

@@ -137,6 +137,7 @@ func addTool[In, Out any](r *registry, spec toolSpec, h mcp.ToolHandlerFor[In, O
 		InputSchema:  input,
 		OutputSchema: spec.Output,
 	}, h)
+	r.tools[spec.Name] = true
 }
 
 // MetricToolCalls is the counter of tool calls, labelled tool and outcome

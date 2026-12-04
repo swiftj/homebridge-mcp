@@ -32,6 +32,8 @@ type registry struct {
 	scope  auth.Scope
 	logger *slog.Logger
 	now    func() time.Time
+	// tools are the tools registered in this session, for the prompts.
+	tools map[string]bool
 }
 
 func newRegistry(s *mcp.Server, opts Options) *registry {
@@ -39,7 +41,7 @@ func newRegistry(s *mcp.Server, opts Options) *registry {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &registry{server: s, opts: opts, scope: opts.scope(), logger: logger, now: time.Now}
+	return &registry{server: s, opts: opts, scope: opts.scope(), logger: logger, now: time.Now, tools: map[string]bool{}}
 }
 
 // secretsAllowed reports whether get_config may return real secret values

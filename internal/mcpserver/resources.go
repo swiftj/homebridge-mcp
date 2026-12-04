@@ -338,7 +338,13 @@ type completionCandidate struct {
 func completionHandler(hb Homebridge, store *scenes.Store) func(context.Context, *mcp.CompleteRequest) (*mcp.CompleteResult, error) {
 	return func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {
 		p := req.Params
-		if p == nil || p.Ref == nil || p.Ref.Type != "ref/resource" {
+		if p == nil || p.Ref == nil {
+			return &mcp.CompleteResult{}, nil
+		}
+		if p.Ref.Type == "ref/prompt" {
+			return completePromptArg(ctx, hb, p)
+		}
+		if p.Ref.Type != "ref/resource" {
 			return &mcp.CompleteResult{}, nil
 		}
 		var (
@@ -380,6 +386,43 @@ func completionHandler(hb Homebridge, store *scenes.Store) func(context.Context,
 		}
 		return &mcp.CompleteResult{Completion: matchCompletions(candidates, p.Argument.Value)}, nil
 	}
+}
+
+// completePromptArg completes the device, plugin and room arguments of the
+// prompts.
+func completePromptArg(ctx context.Context, hb Homebridge, p *mcp.CompleteParams) (*mcp.CompleteResult, error) {
+	var (
+		candidates []completionCandidate
+		err        error
+	)
+	switch {
+	case p.Ref.Name == "troubleshoot-device" && p.Argument.Name == "device":
+		var all []hbui.Accessory
+		all, err = hb.Accessories(ctx)
+		for _, a := range all {
+			candidates = append(candidates, completionCandidate{value: a.ServiceName})
+		}
+	case p.Ref.Name == "plan-upgrade" && p.Argument.Name == "plugin":
+		var plugins []map[string]any
+		plugins, err = hb.Plugins(ctx)
+		for _, pl := range plugins {
+			if n, ok := pl["name"].(string); ok {
+				candidates = append(candidates, completionCandidate{value: n})
+			}
+		}
+	case p.Ref.Name == "scene-builder" && p.Argument.Name == "room":
+		var rooms []hbui.Room
+		rooms, err = hb.AccessoryLayout(ctx)
+		for _, rm := range rooms {
+			candidates = append(candidates, completionCandidate{value: rm.Name})
+		}
+	default:
+		return &mcp.CompleteResult{}, nil
+	}
+	if err != nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: failureText("completing "+p.Argument.Name, err)}
+	}
+	return &mcp.CompleteResult{Completion: matchCompletions(candidates, p.Argument.Value)}, nil
 }
 
 // matchCompletions keeps the candidates whose value or label contains typed,
