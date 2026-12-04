@@ -138,7 +138,7 @@ func TestScopeFiltersTools(t *testing.T) {
 
 func TestBuiltToolsFollowScope(t *testing.T) {
 	// Every tool built so far is read-only, so a read session sees them all.
-	const builtTools = 25
+	const builtTools = 27
 	read := Options{Principal: auth.Principal{Name: "r", Scope: auth.ScopeRead}}
 	serverT, clientT := mcp.NewInMemoryTransports()
 	ctx := context.Background()

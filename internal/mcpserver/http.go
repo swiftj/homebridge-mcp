@@ -68,6 +68,12 @@ type HTTPConfig struct {
 	// Logger receives security events (refused origins, throttled
 	// addresses). Nil discards them.
 	Logger *slog.Logger
+	// Metrics, when set, is served at MetricsPath behind the same
+	// throttling, origin and bearer checks, for a token of any scope.
+	// MetricsPublic serves it without a token (the caller allows that only
+	// on a loopback listener); throttling and the origin check still apply.
+	Metrics       http.Handler
+	MetricsPublic bool
 
 	// now is the clock bad-token throttling uses. Nil means time.Now.
 	// Tests set it.
@@ -164,7 +170,41 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.Handle(Path, h)
+	if cfg.Metrics != nil {
+		mux.Handle(MetricsPath, &metricsGate{h: h, next: cfg.Metrics, public: cfg.MetricsPublic})
+	}
 	return mux, nil
+}
+
+// metricsGate puts /metrics behind the handler's throttling, origin and
+// bearer checks.
+type metricsGate struct {
+	h      *httpHandler
+	next   http.Handler
+	public bool
+}
+
+func (g *metricsGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	addr := clientAddr(r)
+	if wait, locked := g.h.throttle.lockedOut(addr); locked {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(wait)))
+		http.Error(w, "too many failed authentications; retry later", http.StatusTooManyRequests)
+		return
+	}
+	if _, ok := g.h.origins.allow(r); !ok {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	if !g.public {
+		if _, ok := bearerPrincipal(g.h.auth, r); !ok {
+			g.h.throttle.fail(addr)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="homebridge-mcp"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		g.h.throttle.succeed(addr)
+	}
+	g.next.ServeHTTP(w, r)
 }
 
 // httpHandler applies the security checks in front of the SDK's handler.

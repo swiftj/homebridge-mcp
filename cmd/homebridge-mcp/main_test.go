@@ -80,11 +80,21 @@ func TestSettingsErrors(t *testing.T) {
 		{[]string{"-data-dir", "relative"}, nil, "absolute path"},
 		{[]string{"extra"}, nil, "unexpected argument"},
 		{[]string{"-ui-auth", "helper", "-helper", " "}, nil, "needs a -helper command"},
+		{[]string{"-metrics"}, nil, "-metrics needs -http"},
+		{[]string{"-http", "-metrics-public"}, nil, "needs -metrics"},
+		{[]string{"-http", "-metrics", "-metrics-public", "-host", "0.0.0.0"}, nil, "needs a loopback -host"},
 	} {
 		_, err := parseSettings(tc.args, envMap(tc.env), &bytes.Buffer{})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%v %v: err = %v, want %q", tc.args, tc.env, err, tc.want)
 		}
+	}
+}
+
+func TestMetricsSettings(t *testing.T) {
+	s, err := parseSettings([]string{"-http"}, envMap(map[string]string{envMetrics: "true", envMetricsPublic: "1"}), &bytes.Buffer{})
+	if err != nil || !s.metrics || !s.metricsPublic {
+		t.Fatalf("settings = %+v, err = %v", s, err)
 	}
 }
 

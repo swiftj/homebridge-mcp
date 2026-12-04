@@ -123,3 +123,10 @@ func (f *fakeHomebridge) NodeJS(context.Context) (hbui.NodeJSInfo, error) {
 	defer f.mu.Unlock()
 	return f.nodeJS, nil
 }
+
+func (f *fakeHomebridge) UISettings(context.Context) (map[string]any, error) {
+	f.record("UISettings")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uiSettings, f.uiSettingsErr
+}

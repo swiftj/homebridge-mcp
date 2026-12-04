@@ -38,6 +38,8 @@ const (
 	envRecorder       = "HOMEBRIDGE_MCP_RECORDER"
 	envRecordInterval = "HOMEBRIDGE_MCP_RECORD_INTERVAL"
 	envHistoryDays    = "HOMEBRIDGE_MCP_HISTORY_DAYS"
+	envMetrics        = "HOMEBRIDGE_MCP_METRICS"
+	envMetricsPublic  = "HOMEBRIDGE_MCP_METRICS_PUBLIC"
 )
 
 // Defaults.
@@ -58,6 +60,8 @@ const (
 // settings is the server's configuration after flags and environment.
 type settings struct {
 	http           bool
+	metrics        bool
+	metricsPublic  bool
 	host           string
 	port           int
 	tlsCert        string
@@ -172,6 +176,8 @@ func parseSettings(args []string, getenv func(string) string, stderr io.Writer) 
 	fs.BoolVar(&s.recorder, "recorder", false, "record Homebridge history (default on with -http, off with stdio)")
 	fs.DurationVar(&s.recordInterval, "record-interval", env.duration(envRecordInterval, 60*time.Second), "interval of host samples and of polling when a live feed is down")
 	fs.IntVar(&s.historyDays, "history-days", env.integer(envHistoryDays, 7), "days of recorded history kept")
+	fs.BoolVar(&s.metrics, "metrics", env.boolean(envMetrics, false), "serve Prometheus metrics at /metrics with -http")
+	fs.BoolVar(&s.metricsPublic, "metrics-public", env.boolean(envMetricsPublic, false), "serve /metrics without a token (loopback listener only)")
 
 	fs.StringVar(&s.uiURL, "ui-url", env.str(envUIURL, defaultUIURL), "the Homebridge UI")
 	passwordFile := fs.String("ui-password-file", env.str(envUIPasswordFile, ""), "read the Homebridge UI password from this file")
@@ -248,6 +254,15 @@ func (s *settings) validate() error {
 	}
 	if s.historyDays < 1 || s.historyDays > 365 {
 		return fmt.Errorf("-history-days %d: give a number of days from 1 to 365", s.historyDays)
+	}
+	if s.metrics && !s.http {
+		return errors.New("-metrics needs -http")
+	}
+	if s.metricsPublic && !s.metrics {
+		return errors.New("-metrics-public needs -metrics")
+	}
+	if s.metricsPublic && !isLoopbackHost(s.host) {
+		return fmt.Errorf("-metrics-public needs a loopback -host, not %q: metrics name your accessories and rooms", s.host)
 	}
 	if !filepath.IsAbs(s.dataDir) {
 		return fmt.Errorf("-data-dir %q: give an absolute path", s.dataDir)

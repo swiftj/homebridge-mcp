@@ -827,3 +827,22 @@ func TestNodeJS(t *testing.T) {
 		t.Errorf("info = %+v", info)
 	}
 }
+
+func TestUISettings(t *testing.T) {
+	_, srv := newFakeUI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/auth/settings" || r.Header.Get("Authorization") == "" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, map[string]any{"formAuth": true, "env": map[string]any{"enableTerminalAccess": true, "enableAccessories": true}})
+	}))
+	c := loginClient(t, srv)
+	got, err := c.UISettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _ := got["env"].(map[string]any)
+	if got["formAuth"] != true || env["enableTerminalAccess"] != true {
+		t.Errorf("settings = %v", got)
+	}
+}

@@ -27,11 +27,11 @@ func TestToolList(t *testing.T) {
 
 	want := []string{
 		"configure_child_bridge", "create_backup", "find_stale_cached_accessories", "get_accessory", "get_accessory_layout", "get_cached_accessories",
-		"get_change", "get_config", "get_homebridge_status", "get_mcp_server_info", "get_pairing_info",
+		"get_change", "get_config", "get_homebridge_status", "get_log_insights", "get_mcp_server_info", "get_pairing_info",
 		"get_plugin_changelog", "get_plugin_config_schema", "get_plugin_versions", "get_recent_logs", "get_server_status",
 		"get_system_info", "list_accessories", "list_backups", "list_changes", "list_child_bridges",
 		"list_config_backups", "list_plugins", "lookup_plugin", "patch_config", "remove_cached_accessory",
-		"remove_stale_cached_accessories", "reset_cached_accessories", "restart_child_bridge", "restart_homebridge", "restore_config", "search_logs",
+		"remove_stale_cached_accessories", "reset_cached_accessories", "restart_child_bridge", "restart_homebridge", "restore_config", "run_security_audit", "search_logs",
 		"search_plugins", "set_accessories", "set_accessory", "set_plugin_enabled", "set_security_accessory",
 		"start_child_bridge", "stop_child_bridge", "undo_change", "undo_last_change", "update_config",
 		"validate_config",

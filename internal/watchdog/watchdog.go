@@ -12,7 +12,11 @@ package watchdog
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/swiftj/homebridge-mcp/internal/jobs"
@@ -60,7 +64,9 @@ type Alert struct {
 	// Notified lists the notification attempts for this alert.
 	Notified []Delivery `json:"notified"`
 	// Held is set while a start notification waits for quiet hours to end
-	// or a cooldown to pass.
+	// or a cooldown to pass. On a cleared alert whose start was sent,
+	// "quiet hours" means the clear notification waits for them to end.
+	// "cooldown" stays set: that alert is never notified.
 	Held string `json:"held,omitempty"`
 }
 
@@ -99,14 +105,76 @@ type Config struct {
 
 // Watchdog evaluates rules and keeps alerts. Safe for concurrent use.
 type Watchdog struct {
-	// unexported fields
+	cfg     Config
+	log     *slog.Logger
+	created time.Time // when New was called
+
+	// gate serialises evaluations (a channel, so that waiting for it ends
+	// with the context). Notify is called with the gate held but never
+	// with mu held, so readers do not wait for notifications.
+	gate chan struct{}
+	// tr is used only with gate held.
+	tr *tracker
+
+	mu        sync.Mutex
+	alerts    []*Alert
+	cooldown  map[cooldownKey]time.Time // last start notification sent
+	jobsSeen  map[string]time.Time      // job ids looked at, with their finish time
+	jobsSince time.Time                 // jobs finished before it are never alerted
+	dirty     bool                      // the state file is behind
 }
 
 // New loads the state file (missing is empty; unreadable or invalid is an
 // error) and returns a watchdog ready to Run.
 func New(cfg Config) (*Watchdog, error) {
-	panic("not implemented")
+	if cfg.History == nil || cfg.Rules == nil || cfg.StatePath == "" {
+		return nil, errors.New("watchdog: History, Rules and StatePath are required")
+	}
+	if cfg.Interval <= 0 {
+		cfg.Interval = defaultInterval
+	}
+	if cfg.Location == nil {
+		cfg.Location = time.Local
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	st, ok, err := loadState(cfg.StatePath)
+	if err != nil {
+		return nil, err
+	}
+	w := &Watchdog{
+		cfg:      cfg,
+		log:      cfg.Logger,
+		created:  cfg.Now(),
+		gate:     make(chan struct{}, 1),
+		tr:       newTracker(),
+		cooldown: map[cooldownKey]time.Time{},
+		jobsSeen: map[string]time.Time{},
+	}
+	if !ok {
+		// The very first run: jobs that finished before it are old news.
+		w.jobsSince = w.created
+		w.dirty = true
+		return w, nil
+	}
+	w.jobsSince = st.JobsSince
+	maps.Copy(w.jobsSeen, st.Jobs)
+	for _, c := range st.Cooldowns {
+		w.cooldown[cooldownKey{c.Rule, c.Subject}] = c.Sent
+	}
+	for _, a := range st.Alerts {
+		a := cloneAlert(a)
+		w.alerts = append(w.alerts, &a)
+	}
+	return w, nil
 }
+
+// defaultInterval is the default Config.Interval.
+const defaultInterval = 30 * time.Second
 
 // Run evaluates at start and then every Interval until ctx ends; it
 // returns nil then. Evaluation (docs/services.md, Watchdog and
@@ -150,23 +218,65 @@ func New(cfg Config) (*Watchdog, error) {
 // the start was. Disabling a rule clears its active alerts without
 // notifying. A Notify that panics or returns no deliveries is not retried.
 func (w *Watchdog) Run(ctx context.Context) error {
-	panic("not implemented")
+	w.Evaluate(ctx)
+	t := time.NewTicker(w.cfg.Interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			w.Evaluate(ctx)
+		}
+	}
 }
 
 // Evaluate runs one evaluation now (Run calls it; tests and tools may).
+//
+// Evaluations do not overlap: a second call waits for the first, or
+// returns when ctx ends first. OnChange is called after the evaluation,
+// with nothing held.
 func (w *Watchdog) Evaluate(ctx context.Context) {
-	panic("not implemented")
+	if ctx.Err() != nil {
+		return
+	}
+	select {
+	case w.gate <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	changed := w.evaluate(ctx)
+	<-w.gate
+	if changed && w.cfg.OnChange != nil {
+		w.cfg.OnChange()
+	}
 }
 
 // Active returns the active alerts, newest first.
 func (w *Watchdog) Active() []Alert {
-	panic("not implemented")
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := []Alert{}
+	for _, a := range w.sortedLocked() {
+		if a.Cleared == nil {
+			out = append(out, cloneAlert(*a))
+		}
+	}
+	return out
 }
 
 // Alerts returns active alerts and those cleared at or after since, newest
 // start first.
 func (w *Watchdog) Alerts(since time.Time) []Alert {
-	panic("not implemented")
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := []Alert{}
+	for _, a := range w.sortedLocked() {
+		if a.Cleared == nil || !a.Cleared.Before(since) {
+			out = append(out, cloneAlert(*a))
+		}
+	}
+	return out
 }
 
 // Message is the notification text of an alert: the title is
@@ -175,6 +285,29 @@ func (w *Watchdog) Alerts(since time.Time) []Alert {
 // duration), the rule and subject; severity the alert's, or
 // notify.SeverityResolved when cleared. Tags "homebridge" and
 // "rule:<rule>".
+//
+// Times are written in the alert's own time zone, to the minute.
 func Message(a Alert, event string) notify.Message {
-	panic("not implemented")
+	const layout = "2006-01-02 15:04 MST"
+	m := notify.Message{
+		Title:    "Homebridge alert: " + a.Summary,
+		Severity: a.Severity,
+		Time:     a.Started,
+		Tags:     []string{"homebridge", "rule:" + a.Rule},
+	}
+	var b strings.Builder
+	b.WriteString(a.Summary)
+	b.WriteString("\nStarted: " + a.Started.Format(layout))
+	if event == EventCleared {
+		m.Title = "Resolved: " + a.Summary
+		m.Severity = notify.SeverityResolved
+		if a.Cleared != nil {
+			m.Time = *a.Cleared
+			b.WriteString("\nCleared: " + a.Cleared.Format(layout) + " (after " + minutes(a.Cleared.Sub(a.Started)) + ")")
+		}
+	}
+	b.WriteString("\nRule: " + a.Rule)
+	b.WriteString("\nSubject: " + a.Subject)
+	m.Body = b.String()
+	return m
 }

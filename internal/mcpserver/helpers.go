@@ -14,6 +14,7 @@ import (
 
 	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
+	"github.com/swiftj/homebridge-mcp/internal/promtext"
 )
 
 // Conventions shared by every Homebridge tool: annotation presets, tool
@@ -125,6 +126,9 @@ func addTool[In, Out any](r *registry, spec toolSpec, h mcp.ToolHandlerFor[In, O
 	if !spec.Hints.readOnly {
 		h = audited(r, spec.Name, h)
 	}
+	if r.opts.Metrics != nil {
+		h = counted(r.opts.Metrics, spec.Name, h)
+	}
 	mcp.AddTool(r.server, &mcp.Tool{
 		Name:         spec.Name,
 		Title:        spec.Title,
@@ -133,6 +137,26 @@ func addTool[In, Out any](r *registry, spec toolSpec, h mcp.ToolHandlerFor[In, O
 		InputSchema:  input,
 		OutputSchema: spec.Output,
 	}, h)
+}
+
+// MetricToolCalls is the counter of tool calls, labelled tool and outcome
+// (ok, error for an isError result, failed for a protocol error).
+const MetricToolCalls = "homebridge_mcp_tool_calls_total"
+
+// counted counts calls of h.
+func counted[In, Out any](c *promtext.Counters, name string, h mcp.ToolHandlerFor[In, Out]) mcp.ToolHandlerFor[In, Out] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		res, out, err := h(ctx, req, in)
+		outcome := "ok"
+		switch {
+		case err != nil:
+			outcome = "failed"
+		case res != nil && res.IsError:
+			outcome = "error"
+		}
+		c.Inc(MetricToolCalls, promtext.Label{Name: "tool", Value: name}, promtext.Label{Name: "outcome", Value: outcome})
+		return res, out, err
+	}
 }
 
 // handlerFunc is a tool body. A returned error becomes an isError result.

@@ -288,6 +288,15 @@ type NodeJSInfo struct {
 	Architecture string `json:"architecture"`
 }
 
+// UISettings is GET /api/auth/settings: the Homebridge UI's own settings.
+// With a valid token the env object also holds enableTerminalAccess (the
+// web terminal), enableAccessories (Homebridge's insecure mode), ssl and
+// the packaging flags; formAuth is false when the UI's auth is "none".
+func (c *Client) UISettings(ctx context.Context) (map[string]any, error) {
+	var out map[string]any
+	return out, c.getJSON(ctx, "/api/auth/settings", &out)
+}
+
 // NodeJS is GET /api/status/nodejs (admin).
 func (c *Client) NodeJS(ctx context.Context) (NodeJSInfo, error) {
 	var out NodeJSInfo

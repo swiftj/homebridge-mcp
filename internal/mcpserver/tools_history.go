@@ -308,10 +308,19 @@ func (r *registry) requestedRestarts(since time.Time) recorder.Requested {
 	if r.opts.Changes == nil {
 		return nil
 	}
-	entries, _, err := r.opts.Changes.List(changes.Query{Since: since, Limit: 1000})
+	f, err := requestedFrom(r.opts.Changes, since)
 	if err != nil {
 		r.logger.Warn("reading change history", "err", err)
-		return nil
+	}
+	return f
+}
+
+// requestedFrom reads the change history since since; nil when nothing was
+// requested.
+func requestedFrom(log ChangeLog, since time.Time) (recorder.Requested, error) {
+	entries, _, err := log.List(changes.Query{Since: since, Limit: 1000})
+	if err != nil {
+		return nil, err
 	}
 	type req struct {
 		at     time.Time
@@ -331,7 +340,7 @@ func (r *registry) requestedRestarts(since time.Time) recorder.Requested {
 		}
 	}
 	if len(reqs) == 0 {
-		return nil
+		return nil, nil
 	}
 	return func(username string, at time.Time) bool {
 		n, _ := normalizeDeviceID(username)
@@ -341,7 +350,7 @@ func (r *registry) requestedRestarts(since time.Time) recorder.Requested {
 			}
 		}
 		return false
-	}
+	}, nil
 }
 
 // ── get_host_health ─────────────────────────────────────────────────

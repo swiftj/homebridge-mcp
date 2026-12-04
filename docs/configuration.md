@@ -43,8 +43,8 @@ There is no setting for a fixed Homebridge UI token: the Homebridge UI issues no
 | `-recorder` | `HOMEBRIDGE_MCP_RECORDER` | on with `-http`, off with stdio | built | Run the recorder; its history is in `<data-dir>/history` |
 | `-record-interval` | `HOMEBRIDGE_MCP_RECORD_INTERVAL` | `60s` | built | Host samples, and polling while a live feed is down; 10s to 1h |
 | `-history-days` | `HOMEBRIDGE_MCP_HISTORY_DAYS` | `7` | built | Recorder retention in days, 1 to 365 |
-| `-metrics` | `HOMEBRIDGE_MCP_METRICS` | off | planned | Serve `/metrics` |
-| `-metrics-public` | `HOMEBRIDGE_MCP_METRICS_PUBLIC` | off | planned | `/metrics` without a token (loopback listener only) |
+| `-metrics` | `HOMEBRIDGE_MCP_METRICS` | off | built | Serve `/metrics` (needs `-http`) |
+| `-metrics-public` | `HOMEBRIDGE_MCP_METRICS_PUBLIC` | off | built | `/metrics` without a token (refused unless `-host` is loopback) |
 | `-helper` | `HOMEBRIDGE_MCP_HELPER` | `sudo -n /usr/local/bin/homebridge-mcp helper` | built | How privileged operations are run (below) |
 
 Notification channels and alert rules are set with tools ([tools.md](tools.md#notifications-and-alerts)) and stored in the data directory, not in flags.

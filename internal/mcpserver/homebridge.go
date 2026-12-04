@@ -49,6 +49,7 @@ type Homebridge interface {
 	RestartAfterRestore(ctx context.Context) error
 	HomebridgeUpdate(ctx context.Context, version string, out io.Writer) error
 	NodeJS(ctx context.Context) (hbui.NodeJSInfo, error)
+	UISettings(ctx context.Context) (map[string]any, error)
 }
 
 var _ Homebridge = (*hbui.Client)(nil)

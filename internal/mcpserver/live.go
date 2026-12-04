@@ -98,6 +98,15 @@ func (h *LiveHub) Notify(c recorder.Change) {
 	default:
 		return
 	}
+	h.queue(uris...)
+}
+
+// NotifyAlerts tells subscribers of homebridge://alerts that alerts
+// changed.
+func (h *LiveHub) NotifyAlerts() { h.queue(alertsURI) }
+
+// queue adds URIs to notify and wakes the worker.
+func (h *LiveHub) queue(uris ...string) {
 	h.qmu.Lock()
 	for _, uri := range uris {
 		if !h.queued[uri] && len(h.pending) < maxPendingURIs {

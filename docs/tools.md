@@ -223,36 +223,38 @@ Result `{created, replaces, skipped, changeId}`; dry run `{dryRun, name, actions
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `send_test_notification` | admin | write · open world | planned |
-| `list_notification_channels` | read | read | planned |
-| `set_notification_channel` | admin | write · idempotent | planned |
-| `remove_notification_channel` | admin | write · destructive · idempotent | planned |
-| `list_alert_rules` | read | read | planned |
-| `set_alert_rule` | admin | write · idempotent | planned |
-| `list_alerts` | read | read | planned |
+| `send_test_notification` | admin | write · open world | built |
+| `list_notification_channels` | read | read | built |
+| `set_notification_channel` | admin | write · idempotent · open world | built |
+| `remove_notification_channel` | admin | write · destructive · idempotent | built |
+| `list_alert_rules` | read | read | built |
+| `set_alert_rule` | admin | write · idempotent | built |
+| `list_alerts` | read | read | built |
 
-See [services.md](services.md#watchdog-and-notifications).
+See [services.md](services.md#watchdog-and-notifications). The channel and rule tools are always offered; alerts themselves need the recorder (HTTP mode), so `list_alerts` and the `homebridge://alerts` resource exist only while it runs.
 
-**`send_test_notification`**: input `channel` (`webhook`, `ntfy`, `pushover`, `telegram`, `email`; default every enabled channel). Result `[{channel, ok, error}]`. At most one test per channel per minute.
+**`send_test_notification`**: input `channel` (`webhook`, `ntfy`, `pushover`, `telegram`, `email`; default every enabled channel). Structured `{results: [{channel, ok, error}]}`; the result is an error when any send failed. At most one test per channel per minute, counted across sessions.
 
-**`list_notification_channels`**: configured channels with secrets redacted.
+**`list_notification_channels`**: `{channels: [{type, enabled, settings, updated}], unconfigured}`. Secrets in `settings` are always `__REDACTED__`.
 
-**`set_notification_channel`**: add or replace a channel.
+**`set_notification_channel`**: add or replace a channel. Recorded in the change history (kind `notifications`, not undoable). Open world because `sendTest` sends a message.
 
 | Input | Type | Notes |
 |---|---|---|
 | `channel` | enum, required | `webhook`, `ntfy`, `pushover`, `telegram`, `email` |
 | `enabled` | boolean | Default true |
-| `settings` | object, required | Per channel: `url` and optional `headers` (webhook); `url` and optional `token` (ntfy); `appToken`, `userKey` (pushover); `botToken`, `chatId` (telegram); `host`, `port`, `username`, `password`, `from`, `to`, `tls` (email). `__REDACTED__` keeps a stored secret. |
+| `settings` | object, required | Per channel: `url` (https, or http to this machine) and optional `secretHeader` (`"Name: value"`) (webhook); `url` (the topic URL) and optional `token` (ntfy); `appToken`, `userKey` (pushover); `botToken`, `chatId` (telegram); `host`, `port`, `from`, `to` (comma-separated), optional `username`, `password`, `tls` (`starttls`, the default, or `tls`) (email). `__REDACTED__` keeps a stored secret, so a channel read with `list_notification_channels` can be sent back with one change. |
 | `sendTest` | boolean | Send a test after saving |
 
-**`remove_notification_channel`**: input `channel` (required).
+Structured `{channel, test, change, note}`.
 
-**`list_alert_rules`**: every rule with its settings and whether it is enabled.
+**`remove_notification_channel`**: input `channel` (required). Asks for confirmation; recorded in the change history. `{removed, change, note}`.
 
-**`set_alert_rule`**: input `rule` (required: `homebridge_down`, `child_bridge_crash_loop`, `upgrade_failed`, `accessory_unresponsive`, `low_disk`, `high_memory`, `new_error`), and any of `enabled`, `threshold` (rule-specific number), `forMinutes`, `cooldownMinutes`, `quietHours` (`{start: "22:00", end: "07:00"}`).
+**`list_alert_rules`**: `{rules: [{name, enabled, threshold, forMinutes, cooldownMinutes, quietHours, meaning}]}`; `meaning` says what the rule checks in words.
 
-**`list_alerts`**: active alerts and those that cleared in the last `hours` (default 24): rule, subject, started, cleared, notified channels.
+**`set_alert_rule`**: input `rule` (required: `homebridge_down`, `child_bridge_crash_loop`, `upgrade_failed`, `accessory_unresponsive`, `low_disk`, `high_memory`, `new_error`), and any of `enabled`, `threshold` (rule-specific number), `forMinutes`, `cooldownMinutes`, `quietHours` (`{start: "22:00", end: "07:00"}`, local time) or `clearQuietHours`. Settings left out keep their values; the result is validated for the rule. Recorded in the change history with what changed.
+
+**`list_alerts`**: `{active, cleared, hours}`: active alerts and those that cleared in the last `hours` (1–168, default 24), each `{id, rule, subject, summary, severity, started, cleared, details, notified: [{channel, event, time, ok, error}], held}`. `held` is `cooldown` or `quiet hours` while a notification is held back. Summaries can contain names from Homebridge and are wrapped as untrusted.
 
 ## Config
 
@@ -436,10 +438,10 @@ See [services.md](services.md#change-history-and-undo).
 |---|---|---|---|
 | `get_recent_logs` | read | read | built |
 | `search_logs` | read | read | built |
-| `get_log_insights` | read | read | planned |
+| `get_log_insights` | read | read | built |
 | `get_system_info` | read | read | built |
 | `get_host_health` | read | read | built |
-| `run_security_audit` | read | read · open world | planned |
+| `run_security_audit` | read | read · open world | built |
 
 **`get_recent_logs`**: the end of the Homebridge log, colour codes removed, credentials masked, as untrusted text with source `homebridge-log`. Input `lines` (1–5000, default 200). Only the last 16 MB of a larger log is read, and the result says so. Needs an hb-service install.
 
@@ -468,13 +470,13 @@ Structured: `{total, shown, truncated, logTruncated, matches: [{line, time, leve
 | `plugin` | string | |
 | `limit` | integer 1–100 | Default 20 groups |
 
-Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`, `trend` (`new`, `rising`, `steady`, `falling`), `firstSeen`, `lastSeen`, `example` (untrusted).
+Structured `{groups, from, to, previousFrom, lines, source, note}`; each group `signature`, `plugin`, `level`, `count`, `previousCount`, `trend` (`new`, `rising`, `steady`, `falling`, `gone`), `firstSeen`, `lastSeen`, `example`. Gone groups come last. `source` is `recorder` (its copy of warnings and errors, plus log lines newer than the newest it holds) or `log` (the log alone, when the recorder is off; the note says older counts may be low). The whole output is wrapped as untrusted, since signatures and examples are log text.
 
 **`get_system_info`**: host load now: CPU (current, recent average and peak, temperature), memory (total, available, used percent), default interface traffic, host and Homebridge UI uptime, host clock and timezone. No inputs. A metric that fails is named in `errors`; CPU and memory are omitted, with a note, when the Homebridge UI is not collecting metrics.
 
 **`get_host_health`**: status (`ok`, `warn`, `critical`) for disk, memory, log size, mDNS advertiser and temperature, with trends from the recorder ([services.md](services.md#host-health)). No inputs. Structured `{status, items: [{name, status, summary, values, trend}], coverage}`; an item with no data is `unknown` and does not count towards `status`.
 
-**`run_security_audit`**: findings with severity, evidence and fix ([services.md](services.md#security-audit)). Input `checkVulnerabilities` (boolean, default true; skips the npm lookups when false).
+**`run_security_audit`**: findings with severity, evidence and fix ([services.md](services.md#security-audit)). Input `checkVulnerabilities` (boolean, default true; skips the npm lookups when false). Structured `{findings: [{check, severity, title, evidence, fix, plugin}], counts, skipped}`, most severe first; severities `high`, `medium`, `low`, `info`. `skipped` names checks that could not run and why (for example the Homebridge UI settings when the user is not an admin).
 
 ## Resources
 
@@ -497,7 +499,7 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 
 Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
 
-**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. The scene template (with completions) is built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. Alerts and changes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
+**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. The scene template (with completions) is built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. The alerts resource is built and exists while the recorder (and so the watchdog) runs: `[{id, rule, subject, summary, severity, started, details, notified}]`. The changes resource is planned. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
 
 ## Prompts
 

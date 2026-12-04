@@ -18,19 +18,21 @@ import (
 // fakeHomebridge implements Homebridge from canned answers. A nil func field
 // means "not expected" and fails the call.
 type fakeHomebridge struct {
-	status      map[string]any
-	statusErr   error
-	serverInfo  map[string]any
-	serverErr   error
-	metrics     map[hbui.SystemMetric]string
-	metricErrs  map[hbui.SystemMetric]error
-	accessories []hbui.Accessory
-	accErr      error
-	layout      []hbui.Room
-	layoutErr   error
-	logTail     hbui.LogTail
-	logErr      error
-	logMax      int
+	status        map[string]any
+	statusErr     error
+	serverInfo    map[string]any
+	uiSettings    map[string]any
+	uiSettingsErr error
+	serverErr     error
+	metrics       map[hbui.SystemMetric]string
+	metricErrs    map[hbui.SystemMetric]error
+	accessories   []hbui.Accessory
+	accErr        error
+	layout        []hbui.Room
+	layoutErr     error
+	logTail       hbui.LogTail
+	logErr        error
+	logMax        int
 
 	// Phase 3 routes. Each answer is returned as is with its error; the
 	// argument of the last call is kept in lastArg.

@@ -12,8 +12,11 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/jobs"
+	"github.com/swiftj/homebridge-mcp/internal/notify"
+	"github.com/swiftj/homebridge-mcp/internal/promtext"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/scenes"
+	"github.com/swiftj/homebridge-mcp/internal/watchdog"
 )
 
 // Name is the MCP implementation name reported to clients.
@@ -94,7 +97,49 @@ type Options struct {
 	// -helper, or the Homebridge UI is on another host) means the changes
 	// that need them report that they are unavailable.
 	Host HostOps
+	// Notifications is the notification channel and alert rule store,
+	// shared by every session; Sender sends its messages. Nil leaves out
+	// the channel and rule tools.
+	Notifications *notify.Store
+	Sender        NotifySender
+	// Alerts is the watchdog. Nil (the recorder is off) leaves out
+	// list_alerts and the alerts resource.
+	Alerts AlertSource
+	// Exposure describes how this server is reached and where its state
+	// is, for run_security_audit.
+	Exposure Exposure
+	// Metrics counts tool calls by tool and outcome for /metrics. Nil
+	// counts nothing.
+	Metrics *promtext.Counters
 }
+
+// Exposure is how this server is reached and where its state is kept.
+type Exposure struct {
+	// HTTP is set when serving Streamable HTTP; Host is the listen address
+	// and TLS whether it serves HTTPS.
+	HTTP bool
+	Host string
+	TLS  bool
+	// DataDir and TokensFile are checked for permissions.
+	DataDir    string
+	TokensFile string
+}
+
+// NotifySender sends one notification. *notify.Sender implements it.
+type NotifySender interface {
+	Send(ctx context.Context, c notify.Channel, msg notify.Message) error
+}
+
+// AlertSource is the watchdog's alerts. *watchdog.Watchdog implements it.
+type AlertSource interface {
+	Active() []watchdog.Alert
+	Alerts(since time.Time) []watchdog.Alert
+}
+
+var (
+	_ NotifySender = (*notify.Sender)(nil)
+	_ AlertSource  = (*watchdog.Watchdog)(nil)
+)
 
 // scope is the session's effective scope.
 func (o Options) scope() auth.Scope {
@@ -142,6 +187,9 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 	if hb != nil {
 		registerHomebridgeTools(newRegistry(s, opts), hb)
 		registerResources(s, hb, opts.Scenes)
+		if opts.Alerts != nil {
+			registerAlertsResource(s, opts.Alerts)
+		}
 	}
 	return s
 }

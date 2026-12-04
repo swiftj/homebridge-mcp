@@ -12,7 +12,8 @@ All state lives in one directory owned by the server's user: `-data-dir`, defaul
 |---|---|---|
 | `tokens.json` | Hashed HTTP tokens and their scopes | Until revoked |
 | `scenes.json` | Saved scenes | Until deleted |
-| `notifications.json` | Notification channels and alert rules | Until changed |
+| `notifications.json` | Notification channels and alert rules (mode 0600) | Until changed |
+| `alerts.json` | The watchdog's alerts, cooldowns and the jobs already alerted (mode 0600) | Cleared alerts 7 days |
 | `history/YYYY-MM-DD.jsonl` | Recorder samples and events, one file per day | 7 days (`-history-days`) |
 | `jobs/<id>.json` | Job records with their masked output | 7 days |
 | `changes/` | Change history: one record per change, plus the files needed to undo it | 30 days or 200 changes, whichever is more |
@@ -211,7 +212,9 @@ For a plugin name, from the npm registry and Homebridge's verified-plugin list (
 
 The watchdog evaluates alert rules against the recorder's events and samples. Notifications go to channels the admin configures.
 
-**Channels:** `ntfy` (topic URL, optional token), `pushover` (app token, user key), `telegram` (bot token, chat id), `webhook` (URL, JSON body, optional secret header), `email` (SMTP server, STARTTLS or TLS required). Channel secrets are stored in `notifications.json` (readable by the server user only) and are always redacted in tool output.
+The watchdog runs with the recorder (HTTP mode, or `-recorder`), reading the recorder's history every 30 seconds (the job runner for failed upgrades), so it sees exactly what the history tools see.
+
+**Channels:** `ntfy` (topic URL, optional token), `pushover` (app token, user key), `telegram` (bot token, chat id), `webhook` (https URL, or http to this machine; JSON body; optional secret header), `email` (SMTP server, STARTTLS or TLS required, certificate verified). Channel secrets are stored in `notifications.json` (readable by the server user only), are always redacted in tool output, and are removed from send errors. Redirects are not followed. Webhook and ntfy URLs are not treated as secrets: use the token or secret header for authentication rather than a secret in the URL.
 
 **Rules (each can be enabled, disabled and tuned):**
 
@@ -225,7 +228,15 @@ The watchdog evaluates alert rules against the recorder's events and samples. No
 | High memory use | above 90% for 10 minutes |
 | New error signature | off by default |
 
-Each alert is sent once when it starts and once when it clears, with a cooldown per rule and subject (default 1 hour) and optional quiet hours. `send_test_notification` sends a test message to one channel or all.
+Each alert is sent once when it starts and once when it clears, with a cooldown per rule and subject (default 1 hour) and optional quiet hours. Details:
+
+- A start counts as sent when at least one channel accepted it; a clear is sent only for a start that was. Every attempt is kept on the alert (`notified`).
+- A start within the cooldown of the last one sent for the same rule and subject is not sent (`held: "cooldown"`).
+- During quiet hours starts and clears are held (`held: "quiet hours"`) and sent when they end; a start whose alert cleared meanwhile is dropped, except one-offs (failed upgrades, new errors), which are always sent.
+- Failed upgrades and new error signatures are one-offs: they start and clear at once. At most 10 new-error alerts per evaluation; the rest are counted on the last.
+- Disabling a rule clears its alerts without notifying. Events from before the watchdog first ran (old jobs, error lines) never alert.
+
+`send_test_notification` sends a test message to one channel or all.
 
 ## Live resources
 
@@ -240,11 +251,19 @@ Updates come from the recorder, so they work only while it runs.
 
 ## Prometheus metrics
 
-Optional (`-metrics`): `GET /metrics` on the HTTP listener, in Prometheus text format, for Grafana dashboards.
+Optional (`-metrics`): `GET /metrics` on the HTTP listener, in Prometheus text format (0.0.4), for Grafana dashboards. Each scrape asks the Homebridge UI (10-second limit) and reads the recorder; nothing is cached.
 
-- Homebridge up, child bridge up and uptime, restart and crash counters.
-- Every numeric or boolean characteristic, labelled by accessory name, service type, characteristic and room.
-- Host CPU load, memory, disk space, log file size.
-- Server internals: tool calls by tool and outcome, jobs by kind and outcome, recorder poll duration and errors.
+| Metric | Type | Labels |
+|---|---|---|
+| `homebridge_up` | gauge | |
+| `homebridge_child_bridge_up` | gauge | `username`, `name`, `plugin` |
+| `homebridge_characteristic` | gauge | `unique_id`, `accessory`, `service`, `characteristic`, `room`; every numeric or boolean value (booleans 0 or 1) |
+| `homebridge_host_cpu_load_percent`, `homebridge_host_memory_available_bytes`, `homebridge_host_memory_total_bytes`, `homebridge_host_disk_free_bytes`, `homebridge_host_disk_total_bytes`, `homebridge_log_size_bytes`, `homebridge_host_cpu_temperature_celsius` | gauge | the recorder's newest sample in the last 15 minutes; absent without the recorder |
+| `homebridge_mcp_tool_calls_total` | counter | `tool`, `outcome` (`ok`, `error`, `failed`) |
+| `homebridge_mcp_jobs` | gauge | `kind`, `status`: jobs the runner keeps |
+| `homebridge_mcp_alerts_active` | gauge | `rule` |
+| `homebridge_mcp_scrape_ok` | gauge | 0 when a Homebridge UI call of the scrape failed |
 
-`/metrics` needs a token of `read` scope, or none when `-metrics-public` is set and the listener is loopback-only.
+Planned: child bridge uptime, restart and crash counters, and the recorder's poll duration and errors.
+
+`/metrics` needs a token of any scope, behind the same bad-token throttling and origin check as `/mcp`, or none when `-metrics-public` is set, which needs a loopback `-host`. Metric labels carry accessory, room and plugin names.

@@ -29,10 +29,13 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/jobs"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
 	"github.com/swiftj/homebridge-mcp/internal/nodedist"
+	"github.com/swiftj/homebridge-mcp/internal/notify"
 	"github.com/swiftj/homebridge-mcp/internal/npm"
+	"github.com/swiftj/homebridge-mcp/internal/promtext"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/scenes"
 	"github.com/swiftj/homebridge-mcp/internal/uitoken"
+	"github.com/swiftj/homebridge-mcp/internal/watchdog"
 )
 
 // serve runs the MCP server until SIGINT or SIGTERM.
@@ -83,10 +86,17 @@ func serve(s *settings, stderr io.Writer) error {
 		hostOps = &hostops.Ops{Helper: s.helper}
 	}
 	reserved := reservedPorts(s)
+	notifications, err := notify.Open(filepath.Join(s.dataDir, "notifications.json"))
+	if err != nil {
+		return fmt.Errorf("notifications: %w (fix or move the file, or set -data-dir to a directory this user can write)", err)
+	}
+	sender := &notify.Sender{}
+	counters := &promtext.Counters{}
 
 	var (
 		live        *mcpserver.LiveHub
 		historyData recorder.Scanner
+		alerts      mcpserver.AlertSource
 	)
 	if s.recorder {
 		live = mcpserver.NewLiveHub(log)
@@ -97,6 +107,31 @@ func serve(s *settings, stderr io.Writer) error {
 		// Let the recorder write its stop record before the process exits.
 		defer stopRecorder()
 		historyData = store
+
+		// The watchdog reads the recorder's history, so it runs with it.
+		dog, err := watchdog.New(watchdog.Config{
+			History:   store,
+			Rules:     notifications.Rules,
+			Jobs:      jobRunner,
+			Requested: mcpserver.RequestedRestarts(history),
+			Notify:    mcpserver.AlertNotifier(notifications, sender),
+			StatePath: filepath.Join(s.dataDir, "alerts.json"),
+			OnChange:  live.NotifyAlerts,
+			Logger:    log.With("component", "watchdog"),
+		})
+		if err != nil {
+			return fmt.Errorf("watchdog: %w (fix or move alerts.json, or set -data-dir to a directory this user can write)", err)
+		}
+		go func() {
+			if err := dog.Run(ctx); err != nil {
+				log.Error("watchdog stopped", "err", err)
+			}
+		}()
+		alerts = dog
+	}
+	exposure := mcpserver.Exposure{
+		HTTP: s.http, Host: s.host, TLS: s.tlsCert != "",
+		DataDir: s.dataDir, TokensFile: s.tokensFile,
 	}
 
 	options := func(p auth.Principal) mcpserver.Options {
@@ -119,6 +154,11 @@ func serve(s *settings, stderr io.Writer) error {
 			Node:           &nodedist.Client{},
 			Apt:            &aptpkg.Client{},
 			Host:           hostOps,
+			Notifications:  notifications,
+			Sender:         sender,
+			Alerts:         alerts,
+			Exposure:       exposure,
+			Metrics:        counters,
 		}
 	}
 
@@ -137,11 +177,19 @@ func serve(s *settings, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var metrics http.Handler
+	if s.metrics {
+		metrics = mcpserver.MetricsHandler(mcpserver.MetricsSource{
+			HB: ui, History: historyData, Jobs: jobRunner, Alerts: alerts, Counters: counters, Logger: log,
+		})
+	}
 	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
 		Authenticator:  authenticator,
 		NewServer:      func(p auth.Principal) *mcp.Server { return mcpserver.New(version, ui, options(p)) },
 		AllowedOrigins: s.allowedOrigins,
 		Logger:         log,
+		Metrics:        metrics,
+		MetricsPublic:  s.metricsPublic,
 	})
 	if err != nil {
 		return err

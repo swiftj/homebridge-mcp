@@ -19,10 +19,13 @@ package notify
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -77,21 +80,21 @@ type Channel struct {
 
 // SecretKeys returns the secret settings of a channel type.
 func SecretKeys(typ string) []string {
-	panic("not implemented")
+	return slices.Clone(secretKeys[typ])
 }
 
 // ValidateChannel checks a channel's type and settings as Channel
 // describes, after Restore. Errors name the setting and say what is
 // expected, never echoing a secret value.
 func ValidateChannel(c Channel) error {
-	panic("not implemented")
+	return validateChannel(c)
 }
 
 // RedactChannel returns c with every secret setting that is set replaced
 // by Redacted (a copy; c is unchanged). Webhook "secretHeader" keeps its
 // name: "X-Token: __REDACTED__".
 func RedactChannel(c Channel) Channel {
-	panic("not implemented")
+	return redactChannel(c)
 }
 
 // Rule names.
@@ -242,54 +245,134 @@ func InQuiet(q *QuietHours, t time.Time) bool {
 
 // Store is notifications.json.
 type Store struct {
-	// unexported fields
+	path string
+	// now gives the time SetChannel records; time.Now outside tests.
+	now func() time.Time
+
+	// mu guards channels and rules. Mutations build new maps, write them
+	// and only then swap them in; the values in them are never modified in
+	// place.
+	mu       sync.RWMutex
+	channels map[string]Channel
+	rules    map[string]Rule // stored rules only, each merged over its default
 }
 
 // Open reads path, or starts empty when it does not exist. A file that
 // does not parse, is not a regular file, or is larger than 1 MiB is an
 // error; so are invalid stored channels or rules.
 func Open(path string) (*Store, error) {
-	panic("not implemented")
+	return openStore(path)
 }
 
 // Channels returns the stored channels (with secrets), sorted by Types
 // order.
 func (s *Store) Channels() []Channel {
-	panic("not implemented")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Channel, 0, len(s.channels))
+	for _, typ := range Types {
+		if c, ok := s.channels[typ]; ok {
+			out = append(out, cloneChannel(c))
+		}
+	}
+	return out
 }
 
 // Channel returns one stored channel (with secrets).
 func (s *Store) Channel(typ string) (Channel, bool) {
-	panic("not implemented")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c, ok := s.channels[typ]
+	if !ok {
+		return Channel{}, false
+	}
+	return cloneChannel(c), true
 }
 
 // SetChannel validates and stores c (replacing any channel of that type)
 // and returns what was stored. Settings equal to Redacted are taken from
 // the stored channel of that type; when it has no such setting that is an
 // error. Updated is set to now.
+//
+// Values are trimmed of surrounding white space and empty values are
+// dropped (an empty optional setting is the same as an absent one). For
+// webhook "secretHeader", "Name: __REDACTED__" keeps the stored header's
+// value under the name given.
 func (s *Store) SetChannel(c Channel) (Channel, error) {
-	panic("not implemented")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, had := s.channels[c.Type]
+	settings, err := restoreSettings(c.Type, c.Settings, stored.Settings, had)
+	if err != nil {
+		return Channel{}, err
+	}
+	nc := Channel{Type: c.Type, Enabled: c.Enabled, Settings: settings, Updated: s.now().UTC()}
+	if err := ValidateChannel(nc); err != nil {
+		return Channel{}, err
+	}
+	channels := maps.Clone(s.channels)
+	if channels == nil {
+		channels = map[string]Channel{}
+	}
+	channels[nc.Type] = nc
+	if err := s.commitLocked(channels, s.rules); err != nil {
+		return Channel{}, err
+	}
+	return cloneChannel(nc), nil
 }
 
 // RemoveChannel removes a channel; false when there was none.
 func (s *Store) RemoveChannel(typ string) (bool, error) {
-	panic("not implemented")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.channels[typ]; !ok {
+		return false, nil
+	}
+	channels := maps.Clone(s.channels)
+	delete(channels, typ)
+	if err := s.commitLocked(channels, s.rules); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Rules returns every rule, stored values over defaults, in RuleNames
 // order.
 func (s *Store) Rules() []Rule {
-	panic("not implemented")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := DefaultRules()
+	for i, r := range out {
+		if st, ok := s.rules[r.Name]; ok {
+			out[i] = cloneRule(st)
+		}
+	}
+	return out
 }
 
 // Rule returns one rule (stored over default); false for an unknown name.
 func (s *Store) Rule(name string) (Rule, bool) {
-	panic("not implemented")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if st, ok := s.rules[name]; ok {
+		return cloneRule(st), true
+	}
+	return DefaultRule(name)
 }
 
 // SetRule validates and stores r.
 func (s *Store) SetRule(r Rule) error {
-	panic("not implemented")
+	if err := ValidateRule(r); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rules := maps.Clone(s.rules)
+	if rules == nil {
+		rules = map[string]Rule{}
+	}
+	rules[r.Name] = cloneRule(r)
+	return s.commitLocked(s.channels, rules)
 }
 
 // Severity of a message.
@@ -328,6 +411,10 @@ type Sender struct {
 	// Endpoints replace the fixed service URLs in tests: "pushover" and
 	// "telegram" base URLs. Empty means the real ones.
 	PushoverURL, TelegramURL string
+
+	// rootCAs replaces the system roots for the default SMTP function in
+	// tests; nil means the system roots.
+	rootCAs *x509.CertPool
 }
 
 // Send delivers msg on c (which must be valid and enabled). The payload per
@@ -350,5 +437,5 @@ type Sender struct {
 // contain a secret (URLs with a token in the path are reported without
 // it). Responses are read up to 64 KiB.
 func (s *Sender) Send(ctx context.Context, c Channel, msg Message) error {
-	panic("not implemented")
+	return s.send(ctx, c, msg)
 }

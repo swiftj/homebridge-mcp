@@ -17,7 +17,8 @@ homebridge-mcp can unlock doors, open garages, rewrite Homebridge's configuratio
 
 - **stdio** (default). The client that starts the process is trusted with the configured scope; there is no token.
 - **Streamable HTTP** at `/mcp`, default `127.0.0.1:8582`. No SSE transport. The server refuses to start in HTTP mode without at least one token.
-- Binding to a non-loopback address is allowed but logs a warning unless TLS is configured (`-tls-cert`, `-tls-key`). Plain HTTP across a network sends tokens in clear text.
+- Binding to a non-loopback address is allowed but logs a warning unless TLS is configured (`-tls-cert`, `-tls-key`). Plain HTTP across a network sends tokens in clear text. `run_security_audit` reports it as a high finding.
+- **Metrics** (`-metrics`): `GET /metrics` on the same listener, behind the same bad-token throttling and origin check, with a token of any scope. `-metrics-public` drops the token and is refused unless the listener is loopback, since metric labels carry accessory, room and plugin names.
 
 ## Authentication
 
@@ -90,6 +91,8 @@ Tools marked destructive ask the user to confirm through MCP elicitation before 
 - **Pairing codes.** HomeKit and Matter pairing fields appear only in `get_pairing_info`. Every other output strips them.
 - **Free text.** Logs, error bodies and other text from Homebridge are masked for credential shapes: secret-named `key=value` and `"key": "value"` pairs, `Bearer`/`Basic` credentials, JWTs, and common API key formats.
 - **Errors.** The Homebridge UI client never puts its password or tokens into an error message.
+- **Notification channels.** Tokens, keys and passwords of notification channels are kept in `notifications.json` (mode 0600, directory 0700), are always `__REDACTED__` in tool output and never enter the change history or audit log, and are removed (with their URL-escaped forms) from every send error. Channel URLs are never repeated in errors either. Senders refuse redirects; webhooks need https unless they go to this machine; email needs STARTTLS or TLS with a verified certificate.
+- **Homebridge UI settings.** `run_security_audit` reads the Homebridge UI's own settings (`GET /api/auth/settings`) only for the terminal, authentication and insecure-mode flags, and config.json only for the UI's listen address and TLS and the names (never values) of keys holding secrets.
 
 ## Untrusted data
 

@@ -20,4 +20,8 @@ func registerHomebridgeTools(r *registry, hb Homebridge) {
 	registerUpgradeCheckTools(r, hb)
 	registerJobTools(r, hb)
 	registerUpgradeTools(r, hb)
+	registerNotificationTools(r)
+	registerAlertTools(r)
+	registerInsightTools(r, hb)
+	registerAuditTools(r, hb)
 }
