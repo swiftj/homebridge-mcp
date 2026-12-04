@@ -2,6 +2,10 @@
 //
 // With no flags it speaks MCP over stdio. With -http it serves Streamable HTTP
 // at /mcp, authenticated by the bearer token in HOMEBRIDGE_MCP_TOKEN.
+//
+// It reaches the Homebridge UI at HOMEBRIDGE_URL (default
+// http://127.0.0.1:8581) with HOMEBRIDGE_TOKEN, or with HOMEBRIDGE_USERNAME
+// and HOMEBRIDGE_PASSWORD.
 package main
 
 import (
@@ -20,13 +24,19 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const tokenEnv = "HOMEBRIDGE_MCP_TOKEN"
+const (
+	tokenEnv          = "HOMEBRIDGE_MCP_TOKEN"
+	defaultUIURL      = "http://127.0.0.1:8581"
+	homebridgeURLEnv  = "HOMEBRIDGE_URL"
+	homebridgeAuthEnv = "HOMEBRIDGE_TOKEN"
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -52,7 +62,14 @@ func run() error {
 
 	// stdout carries the protocol in stdio mode, so logs always go to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	server := mcpserver.New(version, nil)
+	ui, err := newHomebridgeClient()
+	if err != nil {
+		return err
+	}
+	if warning := ui.TransportWarning(); warning != "" {
+		log.Warn(warning)
+	}
+	server := mcpserver.New(version, ui)
 
 	if !*useHTTP {
 		err := server.Run(ctx, &mcp.StdioTransport{})
@@ -92,4 +109,26 @@ func run() error {
 		return srv.Close()
 	}
 	return nil
+}
+
+// newHomebridgeClient configures the Homebridge UI client from the environment.
+func newHomebridgeClient() (*hbui.Client, error) {
+	url := os.Getenv(homebridgeURLEnv)
+	if url == "" {
+		url = defaultUIURL
+	}
+	cfg := hbui.Config{
+		URL:      url,
+		Token:    os.Getenv(homebridgeAuthEnv),
+		Username: os.Getenv("HOMEBRIDGE_USERNAME"),
+		Password: os.Getenv("HOMEBRIDGE_PASSWORD"),
+	}
+	if cfg.Token == "" && (cfg.Username == "" || cfg.Password == "") {
+		return nil, fmt.Errorf("set %s, or HOMEBRIDGE_USERNAME and HOMEBRIDGE_PASSWORD, to reach the Homebridge UI at %s", homebridgeAuthEnv, url)
+	}
+	c, err := hbui.New(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("homebridge UI client: %w", err)
+	}
+	return c, nil
 }

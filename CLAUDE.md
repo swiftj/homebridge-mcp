@@ -4,10 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the repository
 
-Early scaffold. The module, entry point, transports, and one placeholder tool (`get_mcp_server_info`) exist; none of the Homebridge tools do yet. The sections from "Goal" onward describe the agreed target, not existing code.
+Early. Six read-only parity tools exist (`get_homebridge_status`, `get_server_status`, `get_system_info`, `list_accessories`, `get_accessory`, `get_recent_logs`) plus `get_mcp_server_info`. No write tools yet. The sections from "Goal" onward describe the agreed target, not existing code.
 
-- `cmd/homebridge-mcp`: flag parsing and process lifecycle only. stdio by default; `-http` serves Streamable HTTP and refuses to start without a bearer token in `HOMEBRIDGE_MCP_TOKEN`.
-- `internal/mcpserver`: `New` builds the MCP server and registers every tool; `NewHTTPHandler` wraps it with bearer auth and cross-origin protection at `/mcp`. Token scopes, bad-token throttling, and session limits from the parity list are not implemented yet.
+- `cmd/homebridge-mcp`: flags, environment, process lifecycle. stdio by default; `-http` serves Streamable HTTP and refuses to start without a bearer token in `HOMEBRIDGE_MCP_TOKEN`. Reaches the UI at `HOMEBRIDGE_URL` (default `http://127.0.0.1:8581`) with `HOMEBRIDGE_TOKEN`, or `HOMEBRIDGE_USERNAME` and `HOMEBRIDGE_PASSWORD`.
+- `internal/hbui`: Homebridge UI REST client (login, shared token renewal on 401, bounded bodies, bounded log tail, credentials scrubbed from errors). `APIError.MissingRoute` detects Glass UI-only routes; report those with `UnsupportedError`.
+- `internal/hblog`: pure helpers for Homebridge log text: ANSI stripping, credential masking, line parsing (time, level, plugin prefix), time bounds for `search_logs`.
+- `internal/mcpserver`: `New` registers every tool; tools depend on the `Homebridge` interface (`homebridge.go`), not the concrete client. `helpers.go` holds the conventions every tool follows: `addTool` refuses a tool without declared hints, or with structured output but no explicit schema (the SDK infers strict schemas from Go types, and an output that fails its schema is a protocol error); `handle` turns failures into isError results; `untrusted` wraps Homebridge free text. `NewHTTPHandler` adds bearer auth and cross-origin protection at `/mcp`. Token scopes, bad-token throttling, session limits, read-only mode and the audit log are not implemented yet.
 
 Tests drive the server through the SDK's in-memory transport and `httptest`, with no network or Homebridge needed. Keep new tools testable the same way.
 

@@ -3,6 +3,7 @@
 package hbui
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 )
@@ -17,6 +18,25 @@ type Accessory struct {
 	AccessoryInformation   map[string]any       `json:"accessoryInformation,omitempty"`
 	ServiceCharacteristics []CharacteristicInfo `json:"serviceCharacteristics,omitempty"`
 	Values                 map[string]any       `json:"values,omitempty"`
+	// Raw is the whole object as the UI sent it, set when the accessory was
+	// decoded from JSON.
+	Raw map[string]any `json:"-"`
+}
+
+// UnmarshalJSON decodes the typed fields and keeps the whole object in Raw.
+func (a *Accessory) UnmarshalJSON(data []byte) error {
+	type plain Accessory
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*a = Accessory(p)
+	a.Raw = raw
+	return nil
 }
 
 // CharacteristicInfo is a characteristic's metadata as the UI reports it.
