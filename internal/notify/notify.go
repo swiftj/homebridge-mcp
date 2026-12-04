@@ -20,7 +20,9 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -140,18 +142,102 @@ type Rule struct {
 
 // DefaultRules returns every rule with its defaults, in RuleNames order.
 func DefaultRules() []Rule {
-	panic("not implemented")
+	return []Rule{
+		{Name: RuleHomebridgeDown, Enabled: true, ForMinutes: 2, CooldownMinutes: defaultCooldown},
+		{Name: RuleChildBridgeCrashLoop, Enabled: true, Threshold: 3, ForMinutes: 10, CooldownMinutes: defaultCooldown},
+		{Name: RuleUpgradeFailed, Enabled: true, CooldownMinutes: defaultCooldown},
+		{Name: RuleAccessoryUnresponsive, Enabled: true, ForMinutes: 30, CooldownMinutes: defaultCooldown},
+		{Name: RuleLowDisk, Enabled: true, Threshold: 10, CooldownMinutes: defaultCooldown},
+		{Name: RuleHighMemory, Enabled: true, Threshold: 90, ForMinutes: 10, CooldownMinutes: defaultCooldown},
+		{Name: RuleNewError, Enabled: false, CooldownMinutes: defaultCooldown},
+	}
 }
+
+// DefaultRule returns the default of one rule.
+func DefaultRule(name string) (Rule, bool) {
+	for _, r := range DefaultRules() {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return Rule{}, false
+}
+
+const defaultCooldown = 60
 
 // ValidateRule checks a rule's name and ranges as Rule describes.
 func ValidateRule(r Rule) error {
-	panic("not implemented")
+	if !slices.Contains(RuleNames, r.Name) {
+		return fmt.Errorf("unknown rule %q (one of %v)", r.Name, RuleNames)
+	}
+	switch r.Name {
+	case RuleChildBridgeCrashLoop:
+		if r.Threshold < 2 || r.Threshold > 100 || r.Threshold != float64(int(r.Threshold)) {
+			return fmt.Errorf("%s: threshold is a crash count, a whole number from 2 to 100", r.Name)
+		}
+	case RuleLowDisk, RuleHighMemory:
+		if r.Threshold <= 0 || r.Threshold >= 100 {
+			return fmt.Errorf("%s: threshold is a percentage above 0 and below 100", r.Name)
+		}
+	default:
+		if r.Threshold != 0 {
+			return fmt.Errorf("%s takes no threshold", r.Name)
+		}
+	}
+	if r.ForMinutes < 0 || r.ForMinutes > 1440 {
+		return fmt.Errorf("%s: forMinutes is 0 to 1440", r.Name)
+	}
+	switch r.Name {
+	case RuleUpgradeFailed, RuleNewError, RuleLowDisk:
+		if r.ForMinutes != 0 {
+			return fmt.Errorf("%s takes no forMinutes", r.Name)
+		}
+	case RuleChildBridgeCrashLoop:
+		if r.ForMinutes < 1 {
+			return fmt.Errorf("%s: forMinutes (the crash window) is 1 to 1440", r.Name)
+		}
+	}
+	if r.CooldownMinutes < 0 || r.CooldownMinutes > 10080 {
+		return fmt.Errorf("%s: cooldownMinutes is 0 to 10080", r.Name)
+	}
+	if q := r.QuietHours; q != nil {
+		s, err1 := clock(q.Start)
+		e, err2 := clock(q.End)
+		if err1 != nil || err2 != nil {
+			return fmt.Errorf("%s: quietHours start and end are times such as \"22:00\"", r.Name)
+		}
+		if s == e {
+			return fmt.Errorf("%s: quietHours start and end are the same", r.Name)
+		}
+	}
+	return nil
+}
+
+// clock parses "HH:MM" into minutes after midnight.
+func clock(s string) (int, error) {
+	t, err := time.Parse("15:04", s)
+	if err != nil || len(s) != 5 {
+		return 0, fmt.Errorf("bad time %q", s)
+	}
+	return t.Hour()*60 + t.Minute(), nil
 }
 
 // InQuiet reports whether t (in t's location) is inside q. Nil q is never
 // quiet.
 func InQuiet(q *QuietHours, t time.Time) bool {
-	panic("not implemented")
+	if q == nil {
+		return false
+	}
+	s, err1 := clock(q.Start)
+	e, err2 := clock(q.End)
+	if err1 != nil || err2 != nil || s == e {
+		return false
+	}
+	m := t.Hour()*60 + t.Minute()
+	if s < e {
+		return m >= s && m < e
+	}
+	return m >= s || m < e
 }
 
 // Store is notifications.json.
