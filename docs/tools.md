@@ -86,9 +86,9 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 | `list_accessories` | read | read | built |
 | `get_accessory` | read | read | built |
 | `get_accessory_layout` | read | read | built |
-| `set_accessory` | control | write · idempotent | planned |
-| `set_accessories` | control | write · idempotent | planned |
-| `set_security_accessory` | admin | write · destructive · idempotent | planned |
+| `set_accessory` | control | write · idempotent | built |
+| `set_accessories` | control | write · idempotent | built |
+| `set_security_accessory` | admin | write · destructive · idempotent | built |
 | `get_accessory_history` | read | read | planned |
 | `find_unresponsive_accessories` | read | read | planned |
 
@@ -116,7 +116,7 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 | `characteristicType` | string, required | Matched ignoring case, sent in its canonical form |
 | `value` | string, number or boolean, required | Checked and converted against the characteristic ([security.md](security.md#accessory-safety)) |
 
-Refuses security characteristics, naming `set_security_accessory`. An unknown characteristic is an error listing the writable ones. Returns the Homebridge UI's reply.
+Refuses security characteristics and every characteristic of a lock, garage door or security system service, naming `set_security_accessory`. An unknown or read-only characteristic is an error listing the writable ones. Nothing is sent when the value fails its checks. Structured `{uniqueId, serviceName, characteristicType, previous, requested, current}`: the value before, the checked value sent, and the value the Homebridge UI reads back afterwards (some devices take a moment, so `current` may still show the old value).
 
 **`set_accessories`**: write one characteristic on many accessories.
 
@@ -129,9 +129,9 @@ Refuses security characteristics, naming `set_security_accessory`. An unknown ch
 | `dryRun` | boolean | |
 | `maxTargets` | integer 1–200 | Default 25; more targets than this is an error that says what to raise it to |
 
-Targets that are security accessories, lack the characteristic or fail validation are skipped with the reason. Duplicate ids are ignored. Writes run 4 at a time. Dry run: `{dryRun, wouldChange, planned: [{uniqueId, serviceName, characteristicType, from, to}], skipped}`. Otherwise `{changed, failed, results: [{uniqueId, serviceName, ok, value | error}], skipped}`.
+Targets that are security accessories, lack the characteristic or fail validation, and ids that match no accessory, are skipped with the reason. Duplicate ids are ignored. An unknown room in the filter is an error. More than 200 matches is an error asking for a narrower filter. Writes run 4 at a time; results are sorted by service name. Dry run: `{dryRun, wouldChange, planned: [{uniqueId, serviceName, characteristicType, from, to}], skipped}`. Otherwise `{changed, failed, results: [{uniqueId, serviceName, ok, value | error}], skipped}`.
 
-**`set_security_accessory`**: lock or unlock, open or close a garage door, arm or disarm a security system. Same inputs as `set_accessory`. Only security characteristics are accepted here; anything else is refused with a pointer to `set_accessory`. Values: `LockTargetState` 0 unsecured, 1 secured; `TargetDoorState` 0 open, 1 closed; `SecuritySystemTargetState` 0 stay, 1 away, 2 night, 3 disarm. The confirmation names the accessory and the action in words.
+**`set_security_accessory`**: lock or unlock, open or close a garage door, arm or disarm a security system. Same inputs as `set_accessory`. Only security characteristics are accepted here; anything else is refused with a pointer to `set_accessory`. Values: `LockTargetState` 0 unsecured, 1 secured; `TargetDoorState` 0 open, 1 closed; `SecuritySystemTargetState` 0 stay, 1 away, 2 night, 3 disarm. The value is checked before the confirmation is asked, so an invalid request never reaches the user. The confirmation names the accessory and the action in words, for example `Unlock "Front Door"`, `Close "Garage"`, `Arm "House" in night mode`. Same result as `set_accessory`.
 
 **`get_accessory_history`**: recorded values of one accessory over time, from the recorder ([services.md](services.md#recorder)).
 

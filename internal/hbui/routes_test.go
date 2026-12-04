@@ -336,3 +336,28 @@ func TestSearchPluginsRefusesDotQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestSetCharacteristic(t *testing.T) {
+	var gotMethod, gotURI, gotBody string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotMethod, gotURI, gotBody = r.Method, r.RequestURI, string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"uniqueId":"a/b","serviceName":"Lamp","type":"Lightbulb","serviceCharacteristics":[{"type":"On","value":true}]}`)
+	})
+	_, srv := newFakeUI(t, h)
+	c := loginClient(t, srv)
+	a, err := c.SetCharacteristic(context.Background(), "a/b", "On", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPut || gotURI != "/api/accessories/a%2Fb" || gotBody != `{"characteristicType":"On","value":true}` {
+		t.Errorf("request = %s %s %s", gotMethod, gotURI, gotBody)
+	}
+	if a.ServiceName != "Lamp" || len(a.ServiceCharacteristics) != 1 {
+		t.Errorf("accessory = %+v", a)
+	}
+	if _, err := c.SetCharacteristic(context.Background(), "", "On", true); err == nil {
+		t.Error("empty uniqueId accepted")
+	}
+}

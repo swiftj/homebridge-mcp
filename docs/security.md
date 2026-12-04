@@ -74,7 +74,14 @@ Tools marked destructive ask the user to confirm through MCP elicitation before 
 ## Accessory safety
 
 - **Security characteristics** (`LockTargetState`, `LockCurrentState`, `LockControlPoint`, `TargetDoorState`, `CurrentDoorState`, `SecuritySystemTargetState`, `SecuritySystemCurrentState`) and every writable characteristic of the `LockMechanism`, `LockManagement`, `GarageDoorOpener` and `SecuritySystem` services can be written only by `set_security_accessory`. `set_accessory`, `set_accessories` and `run_scene` refuse them, and `save_scene` never captures them.
-- Every characteristic write is checked against the characteristic's metadata before it is sent: write permission, format, minimum, maximum, step and allowed values. A value that fails is refused with the reason and, for a step error, the nearest valid value.
+- Every characteristic write is checked against the characteristic's metadata before it is sent: write permission, format, minimum, maximum, step and allowed values. A value that fails is refused with the reason and, for a step error, the nearest valid value. Specifically:
+  - A characteristic without `canWrite: true` is read-only.
+  - `bool` takes true/false, 0/1 and the text forms `true`, `false`, `on`, `off`, `1`, `0`.
+  - Integer formats (`int`, `uint8`, `uint16`, `uint32`, `uint64`) take whole numbers within the format's range; `uint64` is capped at 2^53−1, the largest integer JSON numbers carry exactly. Numbers may also be given as numeric text.
+  - `float` takes finite numbers.
+  - `string` takes text up to `maxLen`, or HAP's default of 64 characters.
+  - `tlv8`, `data` and characteristics whose format the Homebridge UI does not report are refused: they cannot be checked.
+- The characteristic name is matched ignoring case and always sent in the form the Homebridge UI reports.
 
 ## Secrets
 

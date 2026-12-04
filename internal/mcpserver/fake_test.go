@@ -58,6 +58,11 @@ type fakeHomebridge struct {
 	changelogErr    error
 	lastArg         string
 
+	// setFunc answers SetCharacteristic; nil fails the call. sets records
+	// every write.
+	setFunc func(uniqueID, characteristicType string, value any) (hbui.Accessory, error)
+	sets    []fakeSet
+
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -300,4 +305,27 @@ func (f *fakeHomebridge) PluginConfigSchema(_ context.Context, name string) (jso
 func (f *fakeHomebridge) PluginChangelog(_ context.Context, name string) (string, error) {
 	f.setArg("PluginChangelog", name)
 	return f.changelog, f.changelogErr
+}
+
+type fakeSet struct {
+	UniqueID, Type string
+	Value          any
+}
+
+func (f *fakeHomebridge) SetCharacteristic(_ context.Context, uniqueID, characteristicType string, value any) (hbui.Accessory, error) {
+	f.record("SetCharacteristic")
+	f.mu.Lock()
+	f.sets = append(f.sets, fakeSet{uniqueID, characteristicType, value})
+	fn := f.setFunc
+	f.mu.Unlock()
+	if fn == nil {
+		return hbui.Accessory{}, errors.New("fake: SetCharacteristic not expected")
+	}
+	return fn(uniqueID, characteristicType, value)
+}
+
+func (f *fakeHomebridge) writes() []fakeSet {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeSet(nil), f.sets...)
 }

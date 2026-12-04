@@ -26,7 +26,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 
 `search_logs`, `get_accessory_layout`, `get_pairing_info`, `get_cached_accessories`, `list_child_bridges`, `get_config`, `list_config_backups`, `list_backups`, `list_plugins`, `search_plugins`, `lookup_plugin`, `get_plugin_versions`, `get_plugin_config_schema`, `get_plugin_changelog`; the resources and resource templates without subscriptions.
 
-## 4. Device control
+## 4. Device control (done)
 
 `set_accessory`, `set_accessories`, `set_security_accessory` with characteristic validation and the security-characteristic rules.
 

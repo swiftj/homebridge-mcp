@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -151,4 +152,26 @@ func (c *Client) PluginChangelog(ctx context.Context, name string) (string, erro
 		Changelog string `json:"changelog"`
 	}
 	return out.Changelog, c.getJSON(ctx, path, &out)
+}
+
+// SetCharacteristic is PUT /api/accessories/:uniqueId: write one
+// characteristic, then return the service as the Homebridge UI reads it
+// back. Any Homebridge UI user may call it. The Homebridge UI does its own
+// light checks; callers validate first.
+func (c *Client) SetCharacteristic(ctx context.Context, uniqueID, characteristicType string, value any) (Accessory, error) {
+	if uniqueID == "" || characteristicType == "" {
+		return Accessory{}, errors.New("hbui: uniqueId and characteristicType are required")
+	}
+	body, err := json.Marshal(map[string]any{"characteristicType": characteristicType, "value": value})
+	if err != nil {
+		return Accessory{}, fmt.Errorf("hbui: encoding characteristic value: %w", err)
+	}
+	path := "/api/accessories/" + url.PathEscape(uniqueID)
+	resp, err := c.do(ctx, http.MethodPut, path, body)
+	if err != nil {
+		return Accessory{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out Accessory
+	return out, c.decode(ctx, resp, http.MethodPut, path, &out)
 }

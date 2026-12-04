@@ -152,8 +152,18 @@ func TestBuiltToolsFollowScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cs.Close() }()
-	if got := toolNames(t, cs); len(got) != builtTools {
+	got := toolNames(t, cs)
+	if len(got) != builtTools {
 		t.Errorf("read session tools = %v, want all %d read tools", got, builtTools)
+	}
+	for _, name := range got {
+		if strings.HasPrefix(name, "set_") {
+			t.Errorf("read session sees write tool %s", name)
+		}
+	}
+	control := connectAs(t, &fakeHomebridge{}, auth.Principal{Name: "c", Scope: auth.ScopeControl}, nil)
+	if got := toolNames(t, control); len(got) != builtTools+2 {
+		t.Errorf("control session tools = %v, want %d", got, builtTools+2)
 	}
 }
 

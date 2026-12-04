@@ -30,6 +30,8 @@ type Homebridge interface {
 	PluginVersions(ctx context.Context, name string) (map[string]any, error)
 	PluginConfigSchema(ctx context.Context, name string) (json.RawMessage, error)
 	PluginChangelog(ctx context.Context, name string) (string, error)
+
+	SetCharacteristic(ctx context.Context, uniqueID, characteristicType string, value any) (hbui.Accessory, error)
 }
 
 var _ Homebridge = (*hbui.Client)(nil)
