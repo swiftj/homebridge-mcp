@@ -1,0 +1,98 @@
+// Package hbui is a client for the Homebridge UI REST API (homebridge-config-ui-x
+// or Homebridge Glass UI), the backend for the parity tools.
+package hbui
+
+import (
+	"fmt"
+	"regexp"
+)
+
+// Accessory is one service of a Homebridge accessory as GET /api/accessories
+// reports it. Only the fields this server reads are typed; Raw keeps the whole
+// object so tools can pass through fields added by newer UI versions.
+type Accessory struct {
+	UniqueID               string               `json:"uniqueId"`
+	ServiceName            string               `json:"serviceName"`
+	Type                   string               `json:"type"`
+	AccessoryInformation   map[string]any       `json:"accessoryInformation,omitempty"`
+	ServiceCharacteristics []CharacteristicInfo `json:"serviceCharacteristics,omitempty"`
+	Values                 map[string]any       `json:"values,omitempty"`
+}
+
+// CharacteristicInfo is a characteristic's metadata as the UI reports it.
+type CharacteristicInfo struct {
+	Type        string    `json:"type"`
+	Value       any       `json:"value"`
+	Format      string    `json:"format,omitempty"`
+	CanWrite    *bool     `json:"canWrite,omitempty"`
+	MinValue    *float64  `json:"minValue,omitempty"`
+	MaxValue    *float64  `json:"maxValue,omitempty"`
+	MinStep     *float64  `json:"minStep,omitempty"`
+	MaxLen      *int      `json:"maxLen,omitempty"`
+	ValidValues []float64 `json:"validValues,omitempty"`
+	Description string    `json:"description,omitempty"`
+	Unit        string    `json:"unit,omitempty"`
+}
+
+// Room is one room of GET /api/accessories/layout (the UI's own layout, not HomeKit's).
+type Room struct {
+	Name     string `json:"name"`
+	Services []struct {
+		UniqueID   string `json:"uniqueId"`
+		CustomName string `json:"customName,omitempty"`
+	} `json:"services"`
+}
+
+// LogTail is the end of the Homebridge log.
+type LogTail struct {
+	// Text is the last bytes of the log, decoded as UTF-8. When Truncated it
+	// may start mid-line.
+	Text string
+	// Truncated reports that the log was longer than the bytes kept.
+	Truncated bool
+}
+
+// SystemMetric names one of the UI's host metric routes, GET /api/status/<metric>.
+type SystemMetric string
+
+// The host metric routes.
+const (
+	MetricCPU     SystemMetric = "cpu"
+	MetricRAM     SystemMetric = "ram"
+	MetricNetwork SystemMetric = "network"
+	MetricUptime  SystemMetric = "uptime"
+)
+
+// APIError is a non-2xx answer from the Homebridge UI.
+type APIError struct {
+	Status int
+	Method string
+	Path   string
+	// Body is the response body, cut to a bounded length.
+	Body string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("Homebridge API error %d %s %s: %s", e.Status, e.Method, e.Path, e.Body)
+}
+
+var missingRouteBody = regexp.MustCompile(`Cannot (GET|POST|PUT|PATCH|DELETE) |^\s*<`)
+
+// MissingRoute reports that the UI has no such route at all (NestJS answers
+// "Cannot GET /api/…"), as opposed to a 404 from an existing route such as
+// "accessory not found". It is how Glass UI-only endpoints are detected.
+func (e *APIError) MissingRoute() bool {
+	return e.Status == 404 && missingRouteBody.MatchString(e.Body)
+}
+
+// UnsupportedError says a feature needs a different Homebridge UI than the
+// one running. Clients see its message as is.
+type UnsupportedError struct {
+	Feature string
+	Method  string
+	Path    string
+}
+
+func (e *UnsupportedError) Error() string {
+	return fmt.Sprintf("%s requires Homebridge Glass UI (this Homebridge UI has no %s %s)", e.Feature, e.Method, e.Path)
+}

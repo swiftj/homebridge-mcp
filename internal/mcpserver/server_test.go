@@ -16,7 +16,7 @@ func TestGetMCPServerInfo(t *testing.T) {
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
 
-	ss, err := New("1.2.3").Connect(ctx, serverT, nil)
+	ss, err := New("1.2.3", nil).Connect(ctx, serverT, nil)
 	if err != nil {
 		t.Fatalf("server connect: %v", err)
 	}
@@ -61,13 +61,13 @@ func TestGetMCPServerInfo(t *testing.T) {
 }
 
 func TestHTTPRequiresToken(t *testing.T) {
-	if _, err := NewHTTPHandler(New("test"), ""); err == nil {
+	if _, err := NewHTTPHandler(New("test", nil), ""); err == nil {
 		t.Fatal("NewHTTPHandler accepted an empty token")
 	}
 }
 
 func TestHTTPAuth(t *testing.T) {
-	h, err := NewHTTPHandler(New("test"), "s3cret")
+	h, err := NewHTTPHandler(New("test", nil), "s3cret")
 	if err != nil {
 		t.Fatal(err)
 	}

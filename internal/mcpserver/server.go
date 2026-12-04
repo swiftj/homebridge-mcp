@@ -20,8 +20,9 @@ type Info struct {
 	Arch      string `json:"arch" jsonschema:"CPU architecture the server runs on"`
 }
 
-// New returns an MCP server with every tool registered.
-func New(version string) *mcp.Server {
+// New returns an MCP server with every tool registered. With a nil hb only
+// the tools that do not need Homebridge are registered.
+func New(version string, hb Homebridge) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: version}, nil)
 
 	closedWorld := false
@@ -43,5 +44,8 @@ func New(version string) *mcp.Server {
 		}, nil
 	})
 
+	if hb != nil {
+		registerHomebridgeTools(s, hb)
+	}
 	return s
 }

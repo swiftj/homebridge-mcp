@@ -52,7 +52,7 @@ func run() error {
 
 	// stdout carries the protocol in stdio mode, so logs always go to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	server := mcpserver.New(version)
+	server := mcpserver.New(version, nil)
 
 	if !*useHTTP {
 		err := server.Run(ctx, &mcp.StdioTransport{})
