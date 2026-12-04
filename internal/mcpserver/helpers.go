@@ -190,6 +190,17 @@ func structuredText(text any) (*mcp.CallToolResult, error) {
 	return jsonResult(text)
 }
 
+// untrustedJSON is like [structuredText] for output that carries names or
+// other free text from Homebridge, plugins or npm: the text block is v as
+// JSON inside an untrusted-data block with the given source.
+func untrustedJSON(source string, v any) (*mcp.CallToolResult, error) {
+	s, err := jsonText(v)
+	if err != nil {
+		return nil, err
+	}
+	return textResult(untrusted(source, s)), nil
+}
+
 func errorResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: true}
 }

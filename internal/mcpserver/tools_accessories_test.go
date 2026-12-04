@@ -93,7 +93,7 @@ func TestListAccessories(t *testing.T) {
 	}
 	// The text block is the bare list.
 	var fromText []accessorySummary
-	if err := json.Unmarshal([]byte(text(res)), &fromText); err != nil || !reflect.DeepEqual(fromText, want.Accessories) {
+	if err := json.Unmarshal([]byte(wantWrapped(t, text(res), "accessories")), &fromText); err != nil || !reflect.DeepEqual(fromText, want.Accessories) {
 		t.Errorf("text = %s (%v), want the bare list", text(res), err)
 	}
 	if n := hb.called("AccessoryLayout"); n != 0 {
@@ -176,7 +176,7 @@ func TestGetAccessory(t *testing.T) {
 		t.Errorf("structured = %v\nwant %v", got, want)
 	}
 	var fromText map[string]any
-	if err := json.Unmarshal([]byte(text(res)), &fromText); err != nil || !reflect.DeepEqual(fromText, want) {
+	if err := json.Unmarshal([]byte(wantWrapped(t, text(res), "accessory")), &fromText); err != nil || !reflect.DeepEqual(fromText, want) {
 		t.Errorf("text = %s (%v), want the accessory object", text(res), err)
 	}
 
@@ -203,4 +203,79 @@ func TestGetAccessoryPassesRawFieldsThrough(t *testing.T) {
 	if got["aid"] != 2.0 || got["humanType"] != "Lightbulb" {
 		t.Errorf("structured content = %v, want the raw fields", got)
 	}
+}
+
+func layoutFromJSON(t *testing.T, s string) []hbui.Room {
+	t.Helper()
+	var rooms []hbui.Room
+	if err := json.Unmarshal([]byte(s), &rooms); err != nil {
+		t.Fatal(err)
+	}
+	return rooms
+}
+
+func TestGetAccessoryLayout(t *testing.T) {
+	accessories := append(testAccessories(), hbui.Accessory{UniqueID: "fan", ServiceName: "Ceiling Fan", Type: "Fan"})
+	layout := layoutFromJSON(t, `[
+		{"name": "Living Room", "services": [{"uniqueId": "lamp", "customName": "Big Lamp"}, {"uniqueId": "gone"}, {"uniqueId": "thermo"}]},
+		{"name": "Kitchen", "services": [{"uniqueId": "plug"}, {"uniqueId": "strip"}, {"uniqueId": "lamp"}]},
+		{"name": "Garage", "services": []}
+	]`)
+	hb := &fakeHomebridge{accessories: accessories, layout: layout}
+	cs := connect(t, hb)
+	wantReadOnly(t, toolByName(t, cs, "get_accessory_layout"), true)
+
+	res := call(t, cs, "get_accessory_layout", nil)
+	var got accessoryLayout
+	structured(t, res, &got)
+	hue, tplink, ecobee := "Philips Hue", "TP-Link", "ecobee Inc."
+	want := accessoryLayout{
+		Rooms: []layoutRoom{
+			{Name: "Living Room", Services: []layoutService{
+				{UniqueID: "lamp", ServiceName: "Living Room Lamp", CustomName: "Big Lamp", Type: "Lightbulb", Manufacturer: &hue},
+				{UniqueID: "thermo", ServiceName: "Hallway Thermostat", Type: "Thermostat", Manufacturer: &ecobee},
+			}},
+			{Name: "Kitchen", Services: []layoutService{
+				{UniqueID: "plug", ServiceName: "Kitchen Plug", Type: "Switch", Manufacturer: &tplink},
+				{UniqueID: "strip", ServiceName: "Kitchen Light Strip", Type: "Lightbulb", Manufacturer: &hue},
+			}},
+			{Name: "Garage", Services: []layoutService{}},
+		},
+		Unplaced: []layoutService{{UniqueID: "fan", ServiceName: "Ceiling Fan", Type: "Fan"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("structured = %+v\nwant %+v", got, want)
+	}
+	var fromText accessoryLayout
+	if err := json.Unmarshal([]byte(wantWrapped(t, text(res), "accessory-layout")), &fromText); err != nil || !reflect.DeepEqual(fromText, want) {
+		t.Errorf("text = %s (%v), want the structured object", text(res), err)
+	}
+	if hb.called("AccessoryLayout") != 1 || hb.called("Accessories") != 1 {
+		t.Errorf("calls = %v", hb.calls)
+	}
+}
+
+func TestGetAccessoryLayoutEmpty(t *testing.T) {
+	// No layout saved yet: the UI answers one empty default room.
+	hb := &fakeHomebridge{accessories: testAccessories()[:1], layout: layoutFromJSON(t, `[{"name": "Default Room", "isDefault": true, "services": []}]`)}
+	var got accessoryLayout
+	structured(t, call(t, connect(t, hb), "get_accessory_layout", nil), &got)
+	if len(got.Rooms) != 1 || got.Rooms[0].Name != "Default Room" || len(got.Rooms[0].Services) != 0 ||
+		len(got.Unplaced) != 1 || got.Unplaced[0].UniqueID != "lamp" {
+		t.Errorf("structured = %+v", got)
+	}
+
+	// Nothing at all still gives arrays, never null.
+	res := call(t, connect(t, &fakeHomebridge{}), "get_accessory_layout", nil)
+	if s := wantWrapped(t, text(res), "accessory-layout"); s != `{"rooms":[],"unplaced":[]}` {
+		t.Errorf("text = %s", s)
+	}
+}
+
+func TestGetAccessoryLayoutErrors(t *testing.T) {
+	cs := connect(t, &fakeHomebridge{accErr: errors.New("boom")})
+	wantError(t, call(t, cs, "get_accessory_layout", nil), "Error getting accessory layout: boom")
+
+	cs = connect(t, &fakeHomebridge{layoutErr: &hbui.APIError{Status: 500, Method: "GET", Path: "/api/accessories/layout", Body: "bad"}})
+	wantError(t, call(t, cs, "get_accessory_layout", nil), "Error getting accessory layout: Homebridge API error 500 GET /api/accessories/layout: bad")
 }

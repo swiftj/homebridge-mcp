@@ -55,10 +55,14 @@ func (o Options) scope() auth.Scope {
 }
 
 // New returns an MCP server for one session with every tool its scope
-// allows. With a nil hb only the tools that do not need Homebridge are
-// registered.
+// allows, plus the Homebridge resources, which every scope gets. With a nil
+// hb only the tools that do not need Homebridge are registered.
 func New(version string, hb Homebridge, opts Options) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: version}, nil)
+	var serverOpts *mcp.ServerOptions
+	if hb != nil {
+		serverOpts = &mcp.ServerOptions{CompletionHandler: completionHandler(hb)}
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: version}, serverOpts)
 
 	closedWorld := false
 	mcp.AddTool(s, &mcp.Tool{
@@ -81,6 +85,7 @@ func New(version string, hb Homebridge, opts Options) *mcp.Server {
 
 	if hb != nil {
 		registerHomebridgeTools(newRegistry(s, opts), hb)
+		registerResources(s, hb)
 	}
 	return s
 }

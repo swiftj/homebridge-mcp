@@ -25,7 +25,13 @@ func TestToolList(t *testing.T) {
 		return out
 	}
 
-	want := []string{"get_accessory", "get_homebridge_status", "get_mcp_server_info", "get_recent_logs", "get_server_status", "get_system_info", "list_accessories"}
+	want := []string{
+		"get_accessory", "get_accessory_layout", "get_cached_accessories", "get_config",
+		"get_homebridge_status", "get_mcp_server_info", "get_pairing_info", "get_plugin_changelog",
+		"get_plugin_config_schema", "get_plugin_versions", "get_recent_logs", "get_server_status",
+		"get_system_info", "list_accessories", "list_backups", "list_child_bridges",
+		"list_config_backups", "list_plugins", "lookup_plugin", "search_logs", "search_plugins",
+	}
 	if got := names(&fakeHomebridge{}); !slices.Equal(got, want) {
 		t.Errorf("tools = %v, want %v", got, want)
 	}

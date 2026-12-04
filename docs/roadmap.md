@@ -22,7 +22,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - TLS options for the HTTP listener.
 - Homebridge UI authentication as documented in [configuration.md](configuration.md#homebridge-ui-access): service tokens signed with the UI's key, or username and password. Service tokens come from the privileged helper's `mint-ui-token` (the only helper operation so far) or, for a server running as the Homebridge user, straight from the key file. The static `HOMEBRIDGE_TOKEN` option is gone, since the Homebridge UI issues no long-lived tokens.
 
-## 3. Remaining read tools
+## 3. Remaining read tools (done)
 
 `search_logs`, `get_accessory_layout`, `get_pairing_info`, `get_cached_accessories`, `list_child_bridges`, `get_config`, `list_config_backups`, `list_backups`, `list_plugins`, `search_plugins`, `lookup_plugin`, `get_plugin_versions`, `get_plugin_config_schema`, `get_plugin_changelog`; the resources and resource templates without subscriptions.
 

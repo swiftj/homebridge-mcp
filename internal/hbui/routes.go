@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 // Read routes added in roadmap phase 3. Most answers are passed through
@@ -90,8 +91,10 @@ func (c *Client) Plugins(ctx context.Context) ([]map[string]any, error) {
 // SearchPlugins is GET /api/plugins/search/:query (admin), which searches
 // the npm registry for Homebridge plugins.
 func (c *Client) SearchPlugins(ctx context.Context, query string) ([]map[string]any, error) {
-	if query == "" {
-		return nil, errors.New("hbui: search query is required")
+	if strings.Trim(query, ".") == "" {
+		// "", "." and ".." would name a different path once a proxy
+		// normalises it.
+		return nil, errors.New("hbui: search query must contain more than dots")
 	}
 	var out []map[string]any
 	return out, c.getJSON(ctx, "/api/plugins/search/"+url.PathEscape(query), &out)
@@ -109,7 +112,9 @@ func (c *Client) LookupPlugin(ctx context.Context, name string) (map[string]any,
 }
 
 // PluginVersions is GET /api/plugins/lookup/:pluginName/versions (admin):
-// {tags: {tag: version}, versions: {version: package.json}}.
+// {tags: {tag: version}, versions: {version: details}}. Recent Homebridge
+// UI versions give only {version, engines} per version and leave out
+// deprecated ones; older ones send each whole package.json.
 func (c *Client) PluginVersions(ctx context.Context, name string) (map[string]any, error) {
 	path, err := pluginPath("/api/plugins/lookup/", name, "/versions")
 	if err != nil {

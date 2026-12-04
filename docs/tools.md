@@ -14,7 +14,7 @@ These hold for every tool unless its entry says otherwise.
   - `open world`: the tool reaches the internet (npm, Node.js downloads, notification services); otherwise `openWorldHint: false`
 - **Confirmation:** every `destructive` tool asks the user to confirm through MCP elicitation when the client supports it, except on a dry run ([security.md](security.md#confirmation)).
 - **Inputs:** unknown arguments are ignored, not refused. Optional booleans default to `false` unless stated.
-- **Output:** list and get tools return `structuredContent` with an `outputSchema`. Schemas are loose (extra fields are allowed), because Homebridge UI versions add fields. A text block is always present too, for clients that ignore structured content; for list tools it is the bare array.
+- **Output:** list and get tools return `structuredContent` with an `outputSchema`. Schemas are loose (extra fields are allowed), because Homebridge UI versions add fields. A text block is always present too, for clients that ignore structured content; for list tools it is the bare array, unless the list comes with totals (`list_config_backups`), when it is the whole object. When the output carries names or other free text from Homebridge, plugins or npm, the text block is wrapped as untrusted data; structured content cannot be wrapped, and those tools' descriptions say its fields are untrusted too.
 - **Errors** are tool results with `isError: true` and the text `Error <action>: <reason>`, never protocol errors. A route the running Homebridge UI does not have is reported as not available, with the route named.
 - **Untrusted text** (logs, changelogs, READMEs, names from Homebridge or npm) is wrapped in `<untrusted-data source="…">` ([security.md](security.md#untrusted-data)).
 - **Writes that change config or software** support `dryRun`, are validated first, take a backup, are recorded in the change history and name what undoes them ([security.md](security.md#changes-are-recoverable)).
@@ -28,8 +28,8 @@ These hold for every tool unless its entry says otherwise.
 | `get_homebridge_status` | read | read | built |
 | `get_server_status` | read | read | built |
 | `restart_homebridge` | admin | write · destructive | planned |
-| `get_pairing_info` | read | read | planned |
-| `get_cached_accessories` | read | read | planned |
+| `get_pairing_info` | read | read | built |
+| `get_cached_accessories` | read | read | built |
 | `remove_cached_accessory` | admin | write · destructive · idempotent | planned |
 | `reset_cached_accessories` | admin | write · destructive · idempotent | planned |
 | `find_stale_cached_accessories` | read | read | planned |
@@ -43,7 +43,7 @@ These hold for every tool unless its entry says otherwise.
 
 **`restart_homebridge`**: restart Homebridge; every accessory is unavailable meanwhile. No inputs. Returns once the restart is requested; poll `get_homebridge_status`. When Homebridge UI or bridge settings changed, the Homebridge UI restarts its whole service, so its API is briefly unavailable too; the result says which kind of restart happened. Recorded in the change history (not undoable). For one plugin in a child bridge, prefer `restart_child_bridge`.
 
-**`get_pairing_info`**: the HomeKit setup code, setup URI and pairing state of the main bridge. No inputs. The only tool that returns pairing codes; its description tells the model to call it only when the user asks to pair.
+**`get_pairing_info`**: the pairing details of the main bridge, as the Homebridge UI names them: `displayName`, `pincode` (the code typed into the Home app), `setupCode` (the `X-HM://` setup URI, for a QR code) and `isPaired` (null when unknown). No inputs. The only tool that returns pairing codes; its description tells the model to call it only when the user asks to pair. Before the main bridge has written its pairing file, the result says so.
 
 **`get_cached_accessories`**: accessories Homebridge keeps in its on-disk cache.
 
@@ -51,7 +51,7 @@ These hold for every tool unless its entry says otherwise.
 |---|---|---|
 | `verbose` | boolean | Full cached objects instead of the summary |
 
-Summary entries: `UUID`, `displayName`, `plugin`, `platform`, `category`, `cacheFile` (which bridge's cache file holds it).
+Summary entries: `UUID`, `displayName`, `plugin`, `platform`, `category`, `cacheFile` (which bridge's cache file holds it). Verbose objects include each accessory's `context`, where plugins keep their own state; values under secret-looking keys there are redacted and other strings masked.
 
 **`remove_cached_accessory`**: delete one cached accessory.
 
@@ -85,7 +85,7 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 |---|---|---|---|
 | `list_accessories` | read | read | built |
 | `get_accessory` | read | read | built |
-| `get_accessory_layout` | read | read | planned |
+| `get_accessory_layout` | read | read | built |
 | `set_accessory` | control | write · idempotent | planned |
 | `set_accessories` | control | write · idempotent | planned |
 | `set_security_accessory` | admin | write · destructive · idempotent | planned |
@@ -106,7 +106,7 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 
 **`get_accessory`**: one accessory in full: every characteristic with value, format, unit, range, step, allowed values and write permission, plus accessory information. Input `uniqueId` (required). Structured, passed through with every field the Homebridge UI sends.
 
-**`get_accessory_layout`**: the rooms of the Homebridge UI layout and the services in each: `[{name, services: [{uniqueId, serviceName, type, manufacturer}]}]`. No inputs.
+**`get_accessory_layout`**: the rooms of the Homebridge UI layout and the services in each: `{rooms: [{name, services: [{uniqueId, serviceName, customName?, type, manufacturer}]}], unplaced: [...]}`. No inputs. Services the layout does not place yet are under `unplaced` (the Homebridge UI shows them in its default room); layout entries for services that are no longer live are dropped. These are the Homebridge UI's rooms, not the Home app's.
 
 **`set_accessory`**: write one characteristic.
 
@@ -155,7 +155,7 @@ Output: `{uniqueId, from, to, hours, series: [{type, description, unit, count, m
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `list_child_bridges` | read | read | planned |
+| `list_child_bridges` | read | read | built |
 | `get_child_bridge_health` | read | read | planned |
 | `restart_child_bridge` | admin | write · destructive · idempotent | planned |
 | `stop_child_bridge` | admin | write · destructive · idempotent | planned |
@@ -254,11 +254,11 @@ See [services.md](services.md#watchdog-and-notifications).
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `get_config` | read | read | planned |
+| `get_config` | read | read | built |
 | `validate_config` | read | read | planned |
 | `update_config` | admin | write · destructive · idempotent | planned |
 | `patch_config` | admin | write · destructive · idempotent | planned |
-| `list_config_backups` | read | read | planned |
+| `list_config_backups` | read | read | built |
 | `restore_config` | admin | write · destructive · idempotent | planned |
 | `set_plugin_enabled` | admin | write · destructive · idempotent | planned |
 
@@ -268,7 +268,7 @@ Secrets are redacted as `__REDACTED__` in everything these tools return ([securi
 
 **After a write:** the result names the config backup the Homebridge UI made before writing, the change-history entry, and that a restart is needed for Homebridge to load the change.
 
-**`get_config`**: the redacted config.json. Input `includeSecrets` (boolean) exists only when secrets are allowed for the session ([security.md](security.md#secrets)).
+**`get_config`**: the redacted config.json. Input `includeSecrets` (boolean) exists only when secrets are allowed for the session ([security.md](security.md#secrets)). The text block keeps the file's key order; structured content may not.
 
 **`validate_config`**: run every check in [services.md](services.md#config-validation).
 
@@ -313,14 +313,14 @@ Result `{updated: <redacted block>, note}`.
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
 | `create_backup` | admin | write | planned |
-| `list_backups` | read | read | planned |
+| `list_backups` | read | read | built |
 | `restore_backup` | admin | write · destructive | planned |
 
 Full instance backups (config, plugins list, accessory cache, pairing state), as the Homebridge UI makes them.
 
 **`create_backup`**: no inputs. Result `{created: true, backup: {id, timestamp, fileName, sizeMB}}`.
 
-**`list_backups`**: no inputs. `[{id, timestamp, fileName, sizeMB}]`, newest first. The Homebridge UI also makes one automatically every night and keeps 7 days.
+**`list_backups`**: no inputs. Structured `{backups: [{id, timestamp, fileName, sizeMB}]}`, newest first by time; the text block is the bare array. The Homebridge UI also makes one automatically every night and keeps 7 days.
 
 **`restore_backup`**: restore a full instance backup: the storage files are put back and every plugin in it is reinstalled, then Homebridge restarts. Inputs `backupId` (required), `dryRun` (shows the backup's date, plugins and Node.js version against the current ones). A job; a config backup and a new instance backup are taken first so the restore itself can be undone.
 
@@ -328,12 +328,12 @@ Full instance backups (config, plugins list, accessory cache, pairing state), as
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `list_plugins` | read | read | planned |
-| `search_plugins` | read | read · open world | planned |
-| `lookup_plugin` | read | read · open world | planned |
-| `get_plugin_versions` | read | read · open world | planned |
-| `get_plugin_config_schema` | read | read | planned |
-| `get_plugin_changelog` | read | read | planned |
+| `list_plugins` | read | read | built |
+| `search_plugins` | read | read · open world | built |
+| `lookup_plugin` | read | read · open world | built |
+| `get_plugin_versions` | read | read · open world | built |
+| `get_plugin_config_schema` | read | read | built |
+| `get_plugin_changelog` | read | read | built |
 | `get_plugin_trust` | read | read · open world | planned |
 | `install_plugin` | admin | write · destructive · open world | planned |
 | `update_plugin` | admin | write · destructive · open world | planned |
@@ -344,9 +344,9 @@ Read tools taking a plugin take `pluginName` (required). `verbose` (boolean) ret
 
 **`list_plugins`**: installed plugins. Input `verbose`. Structured `plugins[]`: `name`, `displayName`, `installedVersion`, `latestVersion`, `updateAvailable`, `verifiedPlugin`, `disabled`.
 
-**`search_plugins`**: search npm for Homebridge plugins. Inputs `query` (required), `verbose`. Entries: `name`, `displayName`, `description`, `latestVersion`, `lastUpdated`, `verifiedPlugin`, `installedVersion`, plus a one-line trust summary.
+**`search_plugins`**: search npm for Homebridge plugins. Inputs `query` (required, at most 200 characters), `verbose`. Entries: `name`, `displayName`, `description`, `latestVersion`, `lastUpdated`, `verifiedPlugin`, `installedVersion`, plus `trust`, a one-line summary built only from flags and dates (verified, last update, unmaintained, deprecated, renamed); downloads, issues and vulnerabilities are `get_plugin_trust`'s job.
 
-**`lookup_plugin`**: npm details of one plugin. **`get_plugin_versions`**: its published versions and dist-tags. **`get_plugin_config_schema`**: its config schema. **`get_plugin_changelog`**: its changelog, as untrusted text with source `changelog:<pluginName>`.
+**`lookup_plugin`**: npm details of one plugin. **`get_plugin_versions`**: its dist-tags and published versions, newest first by semver order; the newest 20 with their `engines` unless `verbose`. **`get_plugin_config_schema`**: its config schema, with the Homebridge UI's child bridge options added. **`get_plugin_changelog`**: the installed package's CHANGELOG.md, as untrusted text with source `changelog:<pluginName>`, cut to its first 32 KB (newest releases first) with a note when longer. A plugin that is installed but ships no changelog gets a plain answer, not an error. The Homebridge UI only looks up packages named `homebridge-…` (optionally scoped).
 
 **`get_plugin_trust`**: trust signals for a plugin ([services.md](services.md#plugin-trust-signals)). Input `pluginName`. Structured: `verified`, `latestVersion`, `published`, `releasesLastYear`, `weeklyDownloads`, `deprecated`, `repository`, `openIssues`, `license`, `vulnerabilities[]`, `nativeCode`, and `summary`.
 
@@ -429,7 +429,7 @@ See [services.md](services.md#change-history-and-undo).
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
 | `get_recent_logs` | read | read | built |
-| `search_logs` | read | read | planned |
+| `search_logs` | read | read | built |
 | `get_log_insights` | read | read | planned |
 | `get_system_info` | read | read | built |
 | `get_host_health` | read | read | planned |
@@ -450,7 +450,7 @@ See [services.md](services.md#change-history-and-undo).
 | `plugin` | string | The `[prefix]` after the timestamp contains this, ignoring case |
 | `context` | integer 0–20 | Lines around each match; matches marked `>`, groups separated by `--` |
 
-Structured: `{total, shown, truncated, matches: [{line, time, level, plugin, text}]}`. Text: a header line, then the matching lines as untrusted text.
+Structured: `{total, shown, truncated, logTruncated, matches: [{line, time, level, plugin, text}]}`. `line` is the 1-based line number within the part of the log that was read; `time` is RFC 3339 or null; `logTruncated` says only the last 16 MB was searched. Text: a header line, then the matching lines (with context lines when asked) as untrusted text. Matching runs on the masked text, so a pattern cannot probe for a hidden credential. At least one of `pattern`, `since`, `until`, `level` and `plugin` is required.
 
 **`get_log_insights`**: repeated errors and warnings grouped by signature ([services.md](services.md#log-insights)).
 
@@ -474,7 +474,7 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 
 | URI | Contents | Subscribable |
 |---|---|---|
-| `homebridge://status` | `{status, childBridges}`: Homebridge status and the child bridges, without pairing fields | yes |
+| `homebridge://status` | `{status, childBridges}`: `status` is the `get_homebridge_status` object, `childBridges` as `list_child_bridges`, without pairing fields | yes |
 | `homebridge://accessories` | `[{uniqueId, serviceName, type, values}]` | yes |
 | `homebridge://logs/recent` | The last 200 log lines, masked, as untrusted text | yes |
 | `homebridge://alerts` | Active alerts | yes |
@@ -486,10 +486,12 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 |---|---|
 | `homebridge://accessory/{uniqueId}` | One accessory, as `get_accessory`; subscribable |
 | `homebridge://plugin/{+name}` | One installed plugin with its child bridges (scoped names allowed) |
-| `homebridge://child-bridge/{id}` | One child bridge with its health |
+| `homebridge://child-bridge/{id}` | One child bridge; its health is added with the recorder. `{id}` is 12 hex digits, or the colon form with colons percent-encoded (`%3A`) as template expansion requires |
 | `homebridge://scene/{id}` | One scene |
 
 Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
+
+**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built, without subscriptions (they arrive with live events). Alerts, changes and scenes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
 
 ## Prompts
 
