@@ -44,6 +44,13 @@ type Options struct {
 	// Logger receives failures that must not fail a call, such as an audit
 	// write error. Nil discards them.
 	Logger *slog.Logger
+	// Changes is the change history every write tool records into. Nil
+	// records nothing (and the change tools report that history is off).
+	// It is shared by every session of the process.
+	Changes ChangeLog
+	// ReservedPorts are ports config validation keeps bridges off: the
+	// Homebridge UI's port and this server's HTTP port.
+	ReservedPorts []int
 }
 
 // scope is the session's effective scope.

@@ -32,6 +32,16 @@ type Homebridge interface {
 	PluginChangelog(ctx context.Context, name string) (string, error)
 
 	SetCharacteristic(ctx context.Context, uniqueID, characteristicType string, value any) (hbui.Accessory, error)
+
+	SaveConfig(ctx context.Context, config []byte) (json.RawMessage, error)
+	ConfigBackup(ctx context.Context, backupID string) (json.RawMessage, error)
+	SetPluginEnabled(ctx context.Context, name string, enabled bool) error
+	PluginAlias(ctx context.Context, name string) (hbui.PluginAlias, error)
+	RestartHomebridge(ctx context.Context) (map[string]any, error)
+	ChildBridge(ctx context.Context, action hbui.ChildBridgeAction, deviceID string) error
+	RemoveCachedAccessory(ctx context.Context, uuid, cacheFile string) error
+	ResetCachedAccessories(ctx context.Context) error
+	CreateInstanceBackup(ctx context.Context) error
 }
 
 var _ Homebridge = (*hbui.Client)(nil)

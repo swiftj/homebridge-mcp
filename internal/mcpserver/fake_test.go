@@ -63,6 +63,20 @@ type fakeHomebridge struct {
 	setFunc func(uniqueID, characteristicType string, value any) (hbui.Accessory, error)
 	sets    []fakeSet
 
+	// Phase 5 writes (fake_writes_test.go). Every call is appended to ops;
+	// opErr[method] makes that method fail without changing anything.
+	// SaveConfig keeps the previous config as a config backup and stores the
+	// new one in config. schemas and aliases, when not nil, answer per
+	// plugin (a missing name is a 404); restartAnswer answers
+	// RestartHomebridge; affected answers SaveConfig.
+	ops           []fakeOp
+	opErr         map[string]error
+	schemas       map[string]json.RawMessage
+	aliases       map[string]hbui.PluginAlias
+	backupContent map[string]json.RawMessage
+	restartAnswer map[string]any
+	affected      json.RawMessage
+
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -259,22 +273,30 @@ func (f *fakeHomebridge) Pairing(context.Context) (map[string]any, error) {
 
 func (f *fakeHomebridge) CachedAccessories(context.Context) ([]map[string]any, error) {
 	f.record("CachedAccessories")
-	return f.cached, f.cachedErr
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.cached...), f.cachedErr
 }
 
 func (f *fakeHomebridge) Config(context.Context) (json.RawMessage, error) {
 	f.record("Config")
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.config, f.configErr
 }
 
 func (f *fakeHomebridge) ConfigBackups(context.Context) ([]hbui.ConfigBackup, error) {
 	f.record("ConfigBackups")
-	return f.configBackups, f.configBackupErr
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]hbui.ConfigBackup(nil), f.configBackups...), f.configBackupErr
 }
 
 func (f *fakeHomebridge) InstanceBackups(context.Context) ([]map[string]any, error) {
 	f.record("InstanceBackups")
-	return f.backups, f.backupsErr
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.backups...), f.backupsErr
 }
 
 func (f *fakeHomebridge) Plugins(context.Context) ([]map[string]any, error) {
@@ -299,6 +321,13 @@ func (f *fakeHomebridge) PluginVersions(_ context.Context, name string) (map[str
 
 func (f *fakeHomebridge) PluginConfigSchema(_ context.Context, name string) (json.RawMessage, error) {
 	f.setArg("PluginConfigSchema", name)
+	if f.schemas != nil {
+		s, ok := f.schemas[name]
+		if !ok {
+			return nil, &hbui.APIError{Status: 404, Method: "GET", Path: "/api/plugins/config-schema/" + name, Body: `{"message":"Not Found","statusCode":404}`}
+		}
+		return s, nil
+	}
 	return f.schema, f.schemaErr
 }
 
