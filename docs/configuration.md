@@ -30,7 +30,8 @@ Settings come from flags; each flag also has an environment variable, and the fl
 | `-ui-url` | `HOMEBRIDGE_URL` | `http://127.0.0.1:8581` | built (env) | The Homebridge UI |
 | | `HOMEBRIDGE_USERNAME`, `HOMEBRIDGE_PASSWORD` | none | built | Log in as this Homebridge UI user |
 | `-ui-password-file` | `HOMEBRIDGE_PASSWORD_FILE` | none | planned | Read the password from a file instead |
-| `-ui-secrets-file` | `HOMEBRIDGE_UI_SECRETS_FILE` | none | planned | Sign service tokens with the Homebridge UI's key (below) |
+| `-ui-auth` | `HOMEBRIDGE_UI_AUTH` | `password` | planned | `password`, `helper` (service tokens through the privileged helper) or `secrets-file` |
+| `-ui-secrets-file` | `HOMEBRIDGE_UI_SECRETS_FILE` | `<storage>/.uix-secrets` | planned | The Homebridge UI's key, for `secrets-file` and for the helper |
 | `-ui-timeout` | `HOMEBRIDGE_UI_TIMEOUT` | `30s` | planned | Per-request timeout |
 
 `HOMEBRIDGE_TOKEN` (a fixed Homebridge UI token) works today but will be removed: the Homebridge UI issues no long-lived tokens, so a fixed one stops working within hours.
@@ -52,11 +53,12 @@ Notification channels and alert rules are set with tools ([tools.md](tools.md#no
 
 The Homebridge UI has no API keys. There are two ways for this server to authenticate, and the choice decides what the server can do.
 
-**Service tokens (recommended on the Homebridge host).** The Homebridge UI accepts short-lived tokens (at most 5 minutes) that a local program signs itself with the key in `<storage>/.uix-secrets`. The server signs a fresh one whenever it needs one, so no password is stored anywhere.
+**Service tokens (recommended on the Homebridge host).** The Homebridge UI accepts short-lived tokens (at most 5 minutes) that a local program signs itself with the key in `<storage>/.uix-secrets`. No password is stored anywhere.
 
-- Needs read access to `.uix-secrets`. On the apt install that file belongs to the `homebridge` user, so grant read access to the server's user only, for example `setfacl -m u:homebridge-mcp:r /var/lib/homebridge/.uix-secrets`, and check after Homebridge UI upgrades that the grant survives.
-- Whoever can read that key can act as any Homebridge UI admin. It deserves the same protection as the server's own tokens file.
-- Tokens are signed with `admin` set, since most tools need it.
+- The Homebridge UI keeps that file readable by its owner only and resets its permissions when it starts, so this server cannot be given read access to it. Instead the privileged helper reads the key as root, signs one token, and returns only the token (`mint-ui-token`, below). The key never enters the server's process.
+- The server asks the helper for a new token shortly before the current one expires, and again if the Homebridge UI refuses one.
+- Tokens are signed with `admin` set, since most tools need it. Whoever can run the helper can act as a Homebridge UI admin, which is why the helper is reachable only through the sudoers rule.
+- When the server itself runs as the Homebridge service user (not recommended), it can read the key directly: `-ui-secrets-file <storage>/.uix-secrets`.
 
 **Username and password.** Create a dedicated Homebridge UI user for the server; do not reuse a person's account. Tokens last 8 hours (`sessionTimeout` in the Homebridge UI settings); the server refreshes them and logs in again when a refresh chain reaches its 30-day limit.
 
@@ -143,6 +145,7 @@ The helper re-validates every argument (npm naming rules for plugin names, semve
 
 | Helper operation | Runs | Used by |
 |---|---|---|
+| `mint-ui-token` | Reads the Homebridge UI's key and prints one service token valid for 5 minutes | Homebridge UI access (`-ui-auth helper`) |
 | `npm-install <name> <version>`, `npm-uninstall <name>` | npm as the Homebridge service user, in the Homebridge storage directory | Plugin jobs when the Homebridge UI is down |
 | `apt-upgrade-homebridge <version>` | `apt-get install --only-upgrade homebridge=<version>` after an apt update | `update_homebridge`, `upgrade_node` (apt) |
 | `apt-snapshot`, `apt-restore <snapshot>` | Archive and restore `/opt/homebridge`, hold or unhold the package | apt rollback |

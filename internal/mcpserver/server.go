@@ -6,6 +6,9 @@ import (
 	"runtime"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/swiftj/homebridge-mcp/internal/audit"
+	"github.com/swiftj/homebridge-mcp/internal/auth"
 )
 
 // Name is the MCP implementation name reported to clients.
@@ -20,9 +23,37 @@ type Info struct {
 	Arch      string `json:"arch" jsonschema:"CPU architecture the server runs on"`
 }
 
-// New returns an MCP server with every tool registered. With a nil hb only
-// the tools that do not need Homebridge are registered.
-func New(version string, hb Homebridge) *mcp.Server {
+// Options configures the server built for one session.
+type Options struct {
+	// Principal is who the session acts for. Its scope decides which tools
+	// are registered: a tool the scope does not allow is left out of the
+	// tool list. A zero Principal gets no write tools.
+	Principal auth.Principal
+	// ReadOnly caps the session at read scope, whatever Principal allows.
+	ReadOnly bool
+	// AllowSecrets lets admin sessions ask get_config for real secret
+	// values. Ignored when ReadOnly.
+	AllowSecrets bool
+	// Elicitation asks the user to confirm destructive tools when the
+	// client supports elicitation.
+	Elicitation bool
+	// Audit receives every call of a tool that is not read-only. Nil
+	// disables auditing.
+	Audit audit.Sink
+}
+
+// scope is the session's effective scope.
+func (o Options) scope() auth.Scope {
+	if o.ReadOnly || !o.Principal.Scope.Valid() {
+		return auth.ScopeRead
+	}
+	return o.Principal.Scope
+}
+
+// New returns an MCP server for one session with every tool its scope
+// allows. With a nil hb only the tools that do not need Homebridge are
+// registered.
+func New(version string, hb Homebridge, opts Options) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: version}, nil)
 
 	closedWorld := false

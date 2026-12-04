@@ -10,13 +10,15 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/swiftj/homebridge-mcp/internal/auth"
 )
 
 func TestGetMCPServerInfo(t *testing.T) {
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
 
-	ss, err := New("1.2.3", nil).Connect(ctx, serverT, nil)
+	ss, err := New("1.2.3", nil, adminOptions).Connect(ctx, serverT, nil)
 	if err != nil {
 		t.Fatalf("server connect: %v", err)
 	}
@@ -60,14 +62,28 @@ func TestGetMCPServerInfo(t *testing.T) {
 	}
 }
 
-func TestHTTPRequiresToken(t *testing.T) {
-	if _, err := NewHTTPHandler(New("test", nil), ""); err == nil {
-		t.Fatal("NewHTTPHandler accepted an empty token")
+// tokenAuth accepts one token as an admin principal named "test".
+type tokenAuth string
+
+func (a tokenAuth) Authenticate(token string) (auth.Principal, bool) {
+	if token == "" || token != string(a) {
+		return auth.Principal{}, false
+	}
+	return auth.Principal{Name: "test", Scope: auth.ScopeAdmin}, true
+}
+
+func newTestServer(p auth.Principal) *mcp.Server {
+	return New("test", nil, Options{Principal: p})
+}
+
+func TestHTTPRequiresConfig(t *testing.T) {
+	if _, err := NewHTTPHandler(HTTPConfig{NewServer: newTestServer}); err == nil {
+		t.Fatal("NewHTTPHandler accepted a config without an Authenticator")
 	}
 }
 
 func TestHTTPAuth(t *testing.T) {
-	h, err := NewHTTPHandler(New("test", nil), "s3cret")
+	h, err := NewHTTPHandler(HTTPConfig{Authenticator: tokenAuth("s3cret"), NewServer: newTestServer})
 	if err != nil {
 		t.Fatal(err)
 	}

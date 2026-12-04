@@ -24,6 +24,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
 )
@@ -69,9 +70,9 @@ func run() error {
 	if warning := ui.TransportWarning(); warning != "" {
 		log.Warn(warning)
 	}
-	server := mcpserver.New(version, ui)
 
 	if !*useHTTP {
+		server := mcpserver.New(version, ui, mcpserver.Options{Principal: auth.Principal{Name: "stdio", Scope: auth.ScopeAdmin}})
 		err := server.Run(ctx, &mcp.StdioTransport{})
 		if errors.Is(err, context.Canceled) {
 			return nil
@@ -83,7 +84,12 @@ func run() error {
 	if token == "" {
 		return fmt.Errorf("-http needs a bearer token in %s", tokenEnv)
 	}
-	handler, err := mcpserver.NewHTTPHandler(server, token)
+	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
+		Authenticator: auth.NewStatic("default", auth.ScopeAdmin, token),
+		NewServer: func(p auth.Principal) *mcp.Server {
+			return mcpserver.New(version, ui, mcpserver.Options{Principal: p})
+		},
+	})
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 )
 
@@ -101,12 +102,15 @@ func (f *fakeHomebridge) LogTail(_ context.Context, maxBytes int, _ bool) (hbui.
 	return f.logTail, f.logErr
 }
 
-// connect serves New("test", hb) over the in-memory transport.
+// adminOptions is a session with every tool.
+var adminOptions = Options{Principal: auth.Principal{Name: "test", Scope: auth.ScopeAdmin}}
+
+// connect serves New("test", hb, adminOptions) over the in-memory transport.
 func connect(t *testing.T, hb Homebridge) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
-	ss, err := New("test", hb).Connect(ctx, serverT, nil)
+	ss, err := New("test", hb, adminOptions).Connect(ctx, serverT, nil)
 	if err != nil {
 		t.Fatalf("server connect: %v", err)
 	}
