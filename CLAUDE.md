@@ -4,9 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the repository
 
-Greenfield: there is no Go code, `go.mod`, or Makefile yet. Everything below is the agreed goal and its constraints, not a description of existing code. Update this file as real structure and commands appear.
+Early scaffold. The module, entry point, transports, and one placeholder tool (`get_mcp_server_info`) exist; none of the Homebridge tools do yet. The sections from "Goal" onward describe the agreed target, not existing code.
 
-The directory was seeded from another project (`golk` / `lk-mcp`, a LegendKeeper MCP server); the git history was re-initialised and no remote is configured yet. `.golangci.yml` and `.gitignore` were carried over from it.
+- `cmd/homebridge-mcp`: flag parsing and process lifecycle only. stdio by default; `-http` serves Streamable HTTP and refuses to start without a bearer token in `HOMEBRIDGE_MCP_TOKEN`.
+- `internal/mcpserver`: `New` builds the MCP server and registers every tool; `NewHTTPHandler` wraps it with bearer auth and cross-origin protection at `/mcp`. Token scopes, bad-token throttling, and session limits from the parity list are not implemented yet.
+
+Tests drive the server through the SDK's in-memory transport and `httptest`, with no network or Homebridge needed. Keep new tools testable the same way.
 
 ## Goal
 
@@ -80,4 +83,14 @@ The reference is a remote REST client. This server is co-located with Homebridge
 
 ## Commands
 
-None exist yet. When the build is set up, the invariants are `CGO_ENABLED=0 go build ./...` and `CGO_ENABLED=0 go test ./...` (single test: `CGO_ENABLED=0 go test ./path/to/pkg -run TestName`). Lint configuration is `.golangci.yml` (golangci-lint v2). Replace this section with the real Makefile targets once they exist.
+```sh
+make build       # static binary for this machine in dist/
+make release     # static binaries for linux/amd64, linux/arm64, darwin/arm64
+make test        # CGO_ENABLED=0 go test -count=1 ./...
+make test-race   # race detector (the only place cgo is allowed)
+make lint        # gofmt check, go vet, golangci-lint v2
+make             # lint, test, build
+
+CGO_ENABLED=0 go test ./internal/mcpserver -run TestHTTPAuth   # single test
+HOMEBRIDGE_MCP_TOKEN=... dist/homebridge-mcp -http -port 8582  # run over HTTP
+```

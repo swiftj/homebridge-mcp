@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for administering a [Homebridge](https://homebridge.io) instance, written in Go and shipped as a single static binary.
 
-> **Status: planning.** There is no working code yet. This README describes what the project is being built to do.
+> **Status: early scaffold.** The server starts and speaks MCP over stdio and Streamable HTTP, but none of the Homebridge tools exist yet. This README describes what the project is being built to do.
 
 ## What it will do
 
@@ -23,6 +23,18 @@ The first goal is tool-for-tool parity with the MCP server in [mp-consulting/hom
 - Built on the official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk).
 - Transports: stdio, and Streamable HTTP with bearer-token authentication and `read` / `control` / `admin` token scopes.
 - Targets: `linux/amd64`, `linux/arm64`, `darwin/arm64`. The primary deployment is Ubuntu Linux alongside Homebridge, as its own service.
+
+## Building
+
+Requires Go 1.27 or later.
+
+```sh
+make build                                   # dist/homebridge-mcp
+dist/homebridge-mcp                          # MCP over stdio
+HOMEBRIDGE_MCP_TOKEN=change-me dist/homebridge-mcp -http   # http://127.0.0.1:8582/mcp
+```
+
+HTTP mode requires `HOMEBRIDGE_MCP_TOKEN`; clients send it as `Authorization: Bearer <token>`.
 
 ## License
 
