@@ -66,10 +66,15 @@ func start(t *testing.T, r *Runner, spec Spec, fn Func) Job {
 	return j
 }
 
-// wait waits for a job to finish, failing the test after a few seconds.
+// waitLimit bounds wait. It only catches a stuck job: wait returns as soon
+// as the job finishes. It is generous because the race detector on a small
+// CI runner is several times slower than a laptop.
+const waitLimit = 30 * time.Second
+
+// wait waits for a job to finish, failing the test after waitLimit.
 func wait(t *testing.T, r *Runner, id string) Job {
 	t.Helper()
-	j, err := r.Wait(context.Background(), id, 5*time.Second)
+	j, err := r.Wait(context.Background(), id, waitLimit)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
