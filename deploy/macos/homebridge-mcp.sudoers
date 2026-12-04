@@ -1,0 +1,4 @@
+# /etc/sudoers.d/homebridge-mcp
+# Install with: sudo install -o root -g wheel -m 0440 homebridge-mcp.sudoers /etc/sudoers.d/homebridge-mcp
+# then check with: sudo visudo -cf /etc/sudoers.d/homebridge-mcp
+_homebridge-mcp ALL=(root) NOPASSWD: /usr/local/bin/homebridge-mcp helper *

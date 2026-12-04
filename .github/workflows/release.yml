@@ -1,0 +1,29 @@
+# Pushing a tag v* builds the static binaries for every release target and
+# publishes them, with SHA-256 checksums, as a GitHub release of that tag.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make test
+      - name: build
+        run: make release VERSION="${GITHUB_REF_NAME}"
+      - name: checksums
+        working-directory: dist
+        run: sha256sum homebridge-mcp-* > SHA256SUMS
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag dist/homebridge-mcp-* dist/SHA256SUMS

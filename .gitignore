@@ -18,3 +18,7 @@ dist/
 # Agent worktrees and machine-local settings
 .claude/worktrees/
 .claude/settings.local.json
+/cmd/homebridge-mcp/homebridge-mcp
+
+# Results written by scripts/verify-host.sh
+verification-results-*.md
