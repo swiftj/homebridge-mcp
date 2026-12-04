@@ -25,8 +25,8 @@ Every file is written atomically (write to a temporary file, sync, rename), so a
 The recorder is the basis for accessory history, child-bridge health, unresponsive-device detection, host trends, live resources and alerts.
 
 - **Pushed changes.** The recorder keeps socket.io connections open to the Homebridge UI and receives changes as they happen: characteristic changes (`/accessories`, event `accessories-data`, which needs Homebridge's insecure mode, the hb-service default), Homebridge up and down (`status`, `homebridge-status`) and child-bridge status (`/child-bridges`, `child-bridge-status-update`).
-- **Polling.** Host metrics are not pushed, so they are read every 60 seconds (`-record-interval`). If a socket cannot be kept open, the recorder polls the same data at that interval instead and records the switch as an event.
-- **The log.** hb-service trims `homebridge.log` once it passes about 1 MB, so the log on disk often covers only hours. The recorder therefore follows the log (socket `log`, event `tail-log`) and keeps every warning and error line, masked, in its own history for the full retention period.
+- **Polling.** Host metrics are not pushed, so they are read every 60 seconds (`-record-interval`). If a socket cannot be kept open, the recorder polls the same data at that interval instead and records the switch as an event, reconnecting with backoff (1 second doubling to 1 minute). If `/accessories` sends nothing within 30 seconds of connecting (Homebridge not in insecure mode), the recorder polls and tries the socket again after a minute.
+- **The log.** hb-service trims `homebridge.log` once it passes about 1 MB, so the log on disk often covers only hours. The recorder therefore follows the log (socket `log`, event `tail-log`) and keeps every warning and error line, masked, in its own history for the full retention period. After a reconnect, the log tail the Homebridge UI sends first is compared with the newest stored line, so lines are not stored twice.
 - **Characteristic values** (numbers and booleans) are stored when they change, plus once an hour for every accessory, so a query never has to look back further than an hour for a starting value.
 - **Events** are stored as they are noticed: Homebridge up, down or restarting; a child bridge changing status or process id; an accessory control failure (`accessory-control-failure`); an accessory going unreachable or coming back; the recorder itself starting and stopping (so gaps are explicit).
 - **Host samples:** CPU load, memory available, free disk space on the Homebridge storage path, size of the Homebridge log file.
@@ -44,7 +44,7 @@ From the recorder's events for each child bridge:
 - **Crash loop:** 3 or more crashes within 10 minutes. A crash loop raises an alert and is the trigger for automatic rollback after an upgrade.
 - **Uptime:** time since the last restart.
 
-The Homebridge UI reports no uptime, restart or crash information for child bridges (only `status`, `pid` and `manuallyStopped`), so all of this is the recorder's own. The Homebridge log is also read for child-bridge exit messages, so crashes before the recorder started are counted too, labelled as from the log.
+The Homebridge UI reports no uptime, restart or crash information for child bridges (only `status`, `pid` and `manuallyStopped`), so all of this is the recorder's own. The Homebridge log is also to be read for child-bridge exit messages, so that crashes before the recorder started are counted too, labelled as from the log; this part is not built yet.
 
 ## Scenes
 
@@ -163,7 +163,15 @@ On demand, from the Homebridge UI and the recorder's samples:
 - mDNS advertiser in use (`bonjour-hap`, `ciao`, `avahi`, `resolved`), and known problems with it on this platform.
 - CPU temperature where available.
 
-Each item has a status (`ok`, `warn`, `critical`) against thresholds in the server's settings.
+Each item has a status (`ok`, `warn`, `critical`, or `unknown` without data). The thresholds are fixed for now:
+
+| Item | warn | critical |
+|---|---|---|
+| Free disk | below 15% or 2 GiB, or full within 14 days at the current rate | below 10% or 1 GiB |
+| Memory available | below 15% | below 5% |
+| `homebridge.log` | over 10 MiB | over 100 MiB |
+| mDNS advertiser | `bonjour-hap`, or an unknown name | `avahi` or `resolved` on a host that is not Linux |
+| CPU temperature | 70 °C | 80 °C |
 
 ## Security audit
 

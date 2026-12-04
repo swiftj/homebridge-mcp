@@ -2,6 +2,7 @@ package hbui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/swiftj/homebridge-mcp/internal/socketio"
@@ -28,6 +29,12 @@ func (c *Client) DialSocket(ctx context.Context, namespace string) (*socketio.Co
 		HTTPClient: c.hc,
 	})
 	if err != nil {
+		// Keep a refusal's type for errors.As; its message is scrubbed too.
+		if ce, ok := errors.AsType[*socketio.ConnectError](err); ok {
+			scrubbed := *ce
+			scrubbed.Message = c.scrub(ce.Message)
+			return nil, fmt.Errorf("hbui: socket %s: %w", namespace, &scrubbed)
+		}
 		return nil, fmt.Errorf("hbui: socket %s: %s", namespace, c.scrub(err.Error()))
 	}
 	return conn, nil

@@ -32,8 +32,8 @@ These hold for every tool unless its entry says otherwise.
 | `get_cached_accessories` | read | read | built |
 | `remove_cached_accessory` | admin | write · destructive · idempotent | built |
 | `reset_cached_accessories` | admin | write · destructive · idempotent | built |
-| `find_stale_cached_accessories` | read | read | planned |
-| `remove_stale_cached_accessories` | admin | write · destructive · idempotent | planned |
+| `find_stale_cached_accessories` | read | read | built |
+| `remove_stale_cached_accessories` | admin | write · destructive · idempotent | built |
 
 **`get_mcp_server_info`**: this server's name, version, Go version, OS and architecture. No inputs. Structured.
 
@@ -69,7 +69,7 @@ Summary entries: `UUID`, `displayName`, `plugin`, `platform`, `category`, `cache
 |---|---|---|
 | `olderThanDays` | integer 1–365 | Default 14; needs recorder history for the age test |
 
-Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reasons[]`.
+Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `platform`, `cacheFile`, `reasons[]` (`{kind, detail}`, kind `plugin_not_installed`, `platform_not_configured` or `absent`), plus `checked` and a `note` when the age test did not run. Live accessories carry no cache UUID, so the age test compares names (accessory information Name and service name) with the recorder's hourly snapshots; it runs only when the recorder is on, the live accessories are available (insecure mode), `olderThanDays` is within the retention and the history reaches back that far.
 
 **`remove_stale_cached_accessories`**: remove what `find_stale_cached_accessories` reports, as one batch.
 
@@ -78,6 +78,8 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 | `olderThanDays` | integer 1–365 | Default 14 |
 | `uuids` | string[] | Only these, each of which must be stale |
 | `dryRun` | boolean | |
+
+Dry run: `{dryRun, wouldRemove[]}`. Otherwise `{removed[], failed[], note, changeId}`: one entry is recorded in the change history for the batch (kind `cache`, not undoable); an accessory that fails does not stop the others.
 
 ## Accessories
 
@@ -89,8 +91,8 @@ Structured: `stale[]` with `uuid`, `displayName`, `plugin`, `cacheFile`, `reason
 | `set_accessory` | control | write · idempotent | built |
 | `set_accessories` | control | write · idempotent | built |
 | `set_security_accessory` | admin | write · destructive · idempotent | built |
-| `get_accessory_history` | read | read | planned |
-| `find_unresponsive_accessories` | read | read | planned |
+| `get_accessory_history` | read | read | built |
+| `find_unresponsive_accessories` | read | read | built |
 
 **Filters** (`list_accessories`, `set_accessories.filter`), all optional, all must match:
 
@@ -133,7 +135,7 @@ Targets that are security accessories, lack the characteristic or fail validatio
 
 **`set_security_accessory`**: lock or unlock, open or close a garage door, arm or disarm a security system. Same inputs as `set_accessory`. Only security characteristics are accepted here; anything else is refused with a pointer to `set_accessory`. Values: `LockTargetState` 0 unsecured, 1 secured; `TargetDoorState` 0 open, 1 closed; `SecuritySystemTargetState` 0 stay, 1 away, 2 night, 3 disarm. The value is checked before the confirmation is asked, so an invalid request never reaches the user. The confirmation names the accessory and the action in words, for example `Unlock "Front Door"`, `Close "Garage"`, `Arm "House" in night mode`. Same result as `set_accessory`.
 
-**`get_accessory_history`**: recorded values of one accessory over time, from the recorder ([services.md](services.md#recorder)).
+**`get_accessory_history`**: recorded values of one accessory over time, from the recorder ([services.md](services.md#recorder)). `get_accessory_history`, `find_unresponsive_accessories`, `get_child_bridge_health` and `get_host_health` are registered only while the recorder runs. Use `uniqueId` `@host` for the host samples.
 
 | Input | Type | Notes |
 |---|---|---|
@@ -149,14 +151,16 @@ Output: `{uniqueId, from, to, hours, series: [{type, description, unit, count, m
 | Input | Type | Notes |
 |---|---|---|
 | `hours` | integer 1–168 | Default 24 |
-| `plugin` | string | Only this plugin's accessories |
+| `plugin` | string | Only this group, ignoring case |
+
+Output: `{from, to, hours, checked, groups: [{group, accessories: [{uniqueId, serviceName, type, reasons: [{kind, detail, at}]}]}], coverage, note}`. `group` is the plugin of the child bridge the accessory is on, or the name of its bridge; reason kinds are `unreachable`, `log_errors` and `stale_value`. Needs the live accessories (insecure mode).
 
 ## Child bridges
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
 | `list_child_bridges` | read | read | built |
-| `get_child_bridge_health` | read | read | planned |
+| `get_child_bridge_health` | read | read | built |
 | `restart_child_bridge` | admin | write · destructive · idempotent | built |
 | `stop_child_bridge` | admin | write · destructive · idempotent | built |
 | `start_child_bridge` | admin | write · idempotent | built |
@@ -170,7 +174,7 @@ Output: `{uniqueId, from, to, hours, series: [{type, description, unit, count, m
 |---|---|---|
 | `deviceId` | string | Only this bridge |
 
-Structured: `crashLoop: {crashes, windowMinutes}` (the rule: 3 in 10), `bridges[]`: `username`, `name`, `plugin`, `status`, `pid`, `uptime` (seconds or null), `upSince`, `restartCount`, `crashCount`, `recentCrashes[]`, `lastCrashAt`, `crashLoop`, `manuallyStopped`, plus `coverage`.
+Structured: `crashLoop: {crashes, windowMinutes}` (the rule: 3 in 10), `bridges[]`: `username`, `name`, `plugin`, `status`, `pid`, `uptime` (seconds or null), `upSince`, `restartCount`, `crashCount`, `recentCrashes[]`, `lastCrashAt`, `crashLoop`, `manuallyStopped`, plus `from`, `to` and `coverage`, over the recorder's whole retention. Restarts requested through this server (child bridge restart and stop, or a Homebridge restart) up to 2 minutes before are not crashes. Crashes from the log before the recorder started are not counted yet.
 
 **`restart_child_bridge`**, **`stop_child_bridge`**, **`start_child_bridge`**: input `deviceId` (required). Return once requested; follow with `list_child_bridges`. Restarts and stops requested here are not counted as crashes.
 
@@ -432,7 +436,7 @@ See [services.md](services.md#change-history-and-undo).
 | `search_logs` | read | read | built |
 | `get_log_insights` | read | read | planned |
 | `get_system_info` | read | read | built |
-| `get_host_health` | read | read | planned |
+| `get_host_health` | read | read | built |
 | `run_security_audit` | read | read · open world | planned |
 
 **`get_recent_logs`**: the end of the Homebridge log, colour codes removed, credentials masked, as untrusted text with source `homebridge-log`. Input `lines` (1–5000, default 200). Only the last 16 MB of a larger log is read, and the result says so. Needs an hb-service install.
@@ -466,7 +470,7 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 
 **`get_system_info`**: host load now: CPU (current, recent average and peak, temperature), memory (total, available, used percent), default interface traffic, host and Homebridge UI uptime, host clock and timezone. No inputs. A metric that fails is named in `errors`; CPU and memory are omitted, with a note, when the Homebridge UI is not collecting metrics.
 
-**`get_host_health`**: status (`ok`, `warn`, `critical`) for disk, memory, log size, mDNS advertiser and temperature, with trends from the recorder ([services.md](services.md#host-health)). No inputs.
+**`get_host_health`**: status (`ok`, `warn`, `critical`) for disk, memory, log size, mDNS advertiser and temperature, with trends from the recorder ([services.md](services.md#host-health)). No inputs. Structured `{status, items: [{name, status, summary, values, trend}], coverage}`; an item with no data is `unknown` and does not count towards `status`.
 
 **`run_security_audit`**: findings with severity, evidence and fix ([services.md](services.md#security-audit)). Input `checkVulnerabilities` (boolean, default true; skips the npm lookups when false).
 
@@ -491,7 +495,7 @@ Structured `groups[]`: `signature`, `plugin`, `level`, `count`, `previousCount`,
 
 Unknown names are an invalid-params error. Update notifications are limited to one per second per resource. See [services.md](services.md#live-resources).
 
-**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built, without subscriptions (they arrive with live events). Alerts, changes and scenes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
+**Status:** the status, accessories and recent-logs resources and the accessory, plugin and child-bridge templates are built. Subscriptions are built and work while the recorder runs; the child-bridge template does not include health yet. Alerts, changes and scenes arrive with their phases. JSON resources cannot be wrapped as untrusted data, so their descriptions say that names inside them are untrusted.
 
 ## Prompts
 

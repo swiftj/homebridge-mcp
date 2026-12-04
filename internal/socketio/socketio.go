@@ -20,8 +20,13 @@
 //     "40/accessories,{\"sid\":\"…\"}" (connected),
 //     "42/accessories,5[\"get-accessories\"]" (event with ack id 5),
 //     "43/accessories,5[{…}]" (ack), "44/accessories,{\"message\":\"…\"}".
-//   - Binary packets (types 5 and 6) are not supported: a connection that
-//     receives one fails.
+//   - Binary packets (types 5 and 6, and Engine.IO "b" packets) are not
+//     supported: a connection that receives one fails.
+//   - An EVENT from the server that carries an ack id is delivered like any
+//     other; the client sends no ACK for it. Packets for other namespaces
+//     are ignored.
+//   - Outgoing packets are posted by one goroutine, one POST at a time,
+//     several packets per payload when they queue up.
 //
 // A Conn does not reconnect. When it ends (the server closes it, a request
 // fails, or pings stop for longer than pingInterval+pingTimeout), Done is
@@ -32,7 +37,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Config says where and how to connect.
@@ -88,49 +97,161 @@ type Conn struct {
 }
 
 // conn holds the implementation's state.
-type conn struct{}
+type conn struct {
+	client  *http.Client
+	baseURL string // up to and including the path's trailing slash
+	header  http.Header
+	ns      string // normalized namespace, "/" for the main one
+	nsPart  string // "" for "/", else ns + ","
+	sid     string
+	secrets []string // never to appear in errors
+	maxBody int64
+	// serverMax is the server's announced maxPayload: the most one POST
+	// should carry.
+	serverMax    int
+	pingInterval time.Duration
+	pingTimeout  time.Duration
+
+	ctx    context.Context // ends with the connection; cancels requests
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	events    chan Event
+	connected chan error // first CONNECT (nil) or CONNECT_ERROR, from the reader
+	dropped   atomic.Int64
+
+	done      chan struct{}
+	mu        sync.Mutex // err, acks, nextAck
+	err       error
+	acks      map[int]chan []json.RawMessage
+	nextAck   int
+	closing   atomic.Bool
+	closeOnce sync.Once
+
+	qmu   sync.Mutex // queue
+	queue []outPacket
+	wake  chan struct{}
+}
+
+// closeFlushTimeout bounds how long Close waits for its DISCONNECT and
+// close packets to be posted.
+var closeFlushTimeout = 2 * time.Second
 
 // Dial opens an Engine.IO session, connects to cfg.Namespace and waits for
 // the server's CONNECT (or CONNECT_ERROR, returned as *ConnectError).
 // ctx bounds only the dial; the connection lives until Close or failure.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
-	panic("socketio.Dial: not implemented")
+	var auth []byte
+	if cfg.Auth != nil {
+		var err error
+		if auth, err = json.Marshal(cfg.Auth); err != nil {
+			return nil, fmt.Errorf("socketio: encode auth: %w", err)
+		}
+	}
+	c, rest, err := open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	connect := "40" + c.nsPart + string(auth)
+	// The connection outlives ctx, which bounds only the dial.
+	connCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	c.ctx, c.cancel = connCtx, cancel
+	c.wg.Add(2)
+	go c.readLoop(connCtx, rest)
+	go c.writeLoop(connCtx)
+	c.enqueue(connect, nil)
+
+	select {
+	case err := <-c.connected:
+		if err != nil {
+			c.shutdown(false)
+			return nil, err
+		}
+		return &Conn{impl: c}, nil
+	case <-c.done:
+		err := c.Err()
+		c.shutdown(false)
+		return nil, err
+	case <-ctx.Done():
+		c.shutdown(false)
+		return nil, fmt.Errorf("socketio: connect to %s: %w", c.ns, ctx.Err())
+	}
 }
 
-// Emit sends an EVENT without an ack id.
+// Emit sends an EVENT without an ack id. It returns once the packet has
+// been posted, or with ctx's error, or with Err if the connection ends
+// first.
 func (c *Conn) Emit(ctx context.Context, event string, args ...any) error {
-	panic("socketio.Conn.Emit: not implemented")
+	pkt, err := eventPacket(c.impl.nsPart, -1, event, args)
+	if err != nil {
+		return err
+	}
+	return c.impl.send(ctx, pkt)
 }
 
 // EmitAck sends an EVENT with an ack id and waits for the server's ACK, or
 // for ctx, or for the connection to end. It returns the ACK's arguments.
 func (c *Conn) EmitAck(ctx context.Context, event string, args ...any) ([]json.RawMessage, error) {
-	panic("socketio.Conn.EmitAck: not implemented")
+	k := c.impl
+	k.mu.Lock()
+	if k.err != nil {
+		err := k.err
+		k.mu.Unlock()
+		return nil, err
+	}
+	id := k.nextAck
+	k.nextAck++
+	ch := make(chan []json.RawMessage, 1)
+	k.acks[id] = ch
+	k.mu.Unlock()
+	forget := func() {
+		k.mu.Lock()
+		delete(k.acks, id)
+		k.mu.Unlock()
+	}
+
+	pkt, err := eventPacket(k.nsPart, id, event, args)
+	if err != nil {
+		forget()
+		return nil, err
+	}
+	k.enqueue(pkt, nil)
+	select {
+	case res := <-ch:
+		return res, nil
+	case <-ctx.Done():
+		forget()
+		return nil, ctx.Err()
+	case <-k.done:
+		select {
+		case res := <-ch: // the ACK arrived just before the end
+			return res, nil
+		default:
+		}
+		forget()
+		return nil, k.Err()
+	}
 }
 
 // Events delivers the server's events in order. It is closed when the
 // connection ends.
-func (c *Conn) Events() <-chan Event {
-	panic("socketio.Conn.Events: not implemented")
-}
+func (c *Conn) Events() <-chan Event { return c.impl.events }
 
 // Done is closed when the connection has ended.
-func (c *Conn) Done() <-chan struct{} {
-	panic("socketio.Conn.Done: not implemented")
-}
+func (c *Conn) Done() <-chan struct{} { return c.impl.done }
 
-// Err says why the connection ended; nil while it is open.
-func (c *Conn) Err() error {
-	panic("socketio.Conn.Err: not implemented")
-}
+// Err says why the connection ended; nil while it is open. After Close it
+// is ErrClosed, unless the connection had already ended for another
+// reason, which is kept.
+func (c *Conn) Err() error { return c.impl.Err() }
 
 // Dropped is how many events were dropped because Events was full.
-func (c *Conn) Dropped() int64 {
-	panic("socketio.Conn.Dropped: not implemented")
-}
+func (c *Conn) Dropped() int64 { return c.impl.dropped.Load() }
 
 // Close sends DISCONNECT and the Engine.IO close packet (best effort) and
-// ends the connection. It is safe to call more than once.
+// ends the connection. It is safe to call more than once. It returns after
+// the connection's goroutines have ended, and always returns nil.
 func (c *Conn) Close() error {
-	panic("socketio.Conn.Close: not implemented")
+	c.impl.shutdown(true)
+	return nil
 }

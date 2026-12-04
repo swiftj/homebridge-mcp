@@ -237,3 +237,44 @@ func TestHTTPNeedsAToken(t *testing.T) {
 		t.Errorf("env token: %+v %v", p, ok)
 	}
 }
+
+func TestRecorderSettings(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want bool
+	}{
+		{"stdio default", nil, nil, false},
+		{"http default", []string{"-http"}, nil, true},
+		{"flag off", []string{"-http", "-recorder=false"}, nil, false},
+		{"flag on", []string{"-recorder"}, nil, true},
+		{"env off", []string{"-http"}, map[string]string{envRecorder: "false"}, false},
+		{"env on", nil, map[string]string{envRecorder: "true"}, true},
+		{"flag beats env", []string{"-recorder=false"}, map[string]string{envRecorder: "true"}, false},
+	}
+	for _, tc := range cases {
+		s, err := parseSettings(tc.args, envMap(tc.env), &bytes.Buffer{})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if s.recorder != tc.want {
+			t.Errorf("%s: recorder = %v, want %v", tc.name, s.recorder, tc.want)
+		}
+	}
+	s, err := parseSettings(nil, envMap(map[string]string{envRecordInterval: "2m", envHistoryDays: "30"}), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.recordInterval != 2*time.Minute || s.historyDays != 30 {
+		t.Errorf("interval %s, days %d", s.recordInterval, s.historyDays)
+	}
+	for _, args := range [][]string{{"-record-interval", "5s"}, {"-record-interval", "2h"}, {"-history-days", "0"}, {"-history-days", "366"}} {
+		if _, err := parseSettings(args, envMap(nil), &bytes.Buffer{}); err == nil {
+			t.Errorf("%v: no error", args)
+		}
+	}
+	if _, err := parseSettings(nil, envMap(map[string]string{envRecorder: "maybe"}), &bytes.Buffer{}); err == nil {
+		t.Error("bad HOMEBRIDGE_MCP_RECORDER accepted")
+	}
+}

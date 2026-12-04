@@ -16,19 +16,36 @@ import (
 // (docs/services.md, Live resources). Each session has its own *mcp.Server,
 // so the hub keeps every live one and forwards each change to all of them;
 // the SDK delivers it only to sessions subscribed to the URI.
+//
+// Notify never blocks: it queues the URIs, merging repeats, and one worker
+// goroutine sends the notifications, so a slow client cannot hold up the
+// recorder.
 type LiveHub struct {
 	mu      sync.Mutex
 	servers map[*mcp.Server]time.Time // registration time
 	logger  *slog.Logger
 	now     func() time.Time
+
+	qmu     sync.Mutex
+	pending []string // URIs to notify, in order, each once
+	queued  map[string]bool
+	wake    chan struct{}
 }
 
-// NewLiveHub returns an empty hub. A nil logger discards errors.
+// maxPendingURIs bounds the queue; beyond it new URIs are dropped (the
+// accessories list URI covers any single accessory).
+const maxPendingURIs = 1024
+
+// NewLiveHub returns an empty hub and starts its worker, which runs for the
+// life of the process. A nil logger discards errors.
 func NewLiveHub(logger *slog.Logger) *LiveHub {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &LiveHub{servers: map[*mcp.Server]time.Time{}, logger: logger, now: time.Now}
+	h := &LiveHub{servers: map[*mcp.Server]time.Time{}, logger: logger, now: time.Now,
+		queued: map[string]bool{}, wake: make(chan struct{}, 1)}
+	go h.work()
+	return h
 }
 
 // liveGrace is how long a registered server may have no session (it is
@@ -81,14 +98,46 @@ func (h *LiveHub) Notify(c recorder.Change) {
 	default:
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for _, s := range h.active() {
+	h.qmu.Lock()
+	for _, uri := range uris {
+		if !h.queued[uri] && len(h.pending) < maxPendingURIs {
+			h.queued[uri] = true
+			h.pending = append(h.pending, uri)
+		}
+	}
+	h.qmu.Unlock()
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+// notifyGap is the pause after each batch, so a resource is notified at
+// most once per second; repeats in the meantime merge into the next batch.
+const notifyGap = time.Second
+
+// work sends the queued notifications.
+func (h *LiveHub) work() {
+	for range h.wake {
+		h.qmu.Lock()
+		uris := h.pending
+		h.pending = nil
+		clear(h.queued)
+		h.qmu.Unlock()
+		if len(uris) == 0 {
+			continue
+		}
+		servers := h.active()
 		for _, uri := range uris {
-			if err := s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: uri}); err != nil {
-				h.logger.Debug("resource update notification failed", "uri", uri, "err", err)
+			for _, s := range servers {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				if err := s.ResourceUpdated(ctx, &mcp.ResourceUpdatedNotificationParams{URI: uri}); err != nil {
+					h.logger.Debug("resource update notification failed", "uri", uri, "err", err)
+				}
+				cancel()
 			}
 		}
+		time.Sleep(notifyGap)
 	}
 }
 

@@ -35,6 +35,9 @@ const (
 	envUIAuth         = "HOMEBRIDGE_UI_AUTH"
 	envUISecretsFile  = "HOMEBRIDGE_UI_SECRETS_FILE"
 	envUITimeout      = "HOMEBRIDGE_UI_TIMEOUT"
+	envRecorder       = "HOMEBRIDGE_MCP_RECORDER"
+	envRecordInterval = "HOMEBRIDGE_MCP_RECORD_INTERVAL"
+	envHistoryDays    = "HOMEBRIDGE_MCP_HISTORY_DAYS"
 )
 
 // Defaults.
@@ -68,6 +71,10 @@ type settings struct {
 	dataDir        string
 	helper         []string
 	showVersion    bool
+
+	recorder       bool // default: on with -http, off with stdio
+	recordInterval time.Duration
+	historyDays    int
 
 	uiURL          string
 	uiUsername     string
@@ -162,6 +169,9 @@ func parseSettings(args []string, getenv func(string) string, stderr io.Writer) 
 	fs.StringVar(&s.dataDir, "data-dir", env.str(envDataDir, defaultDataDir()), "directory for the server's state")
 	helper := fs.String("helper", env.str(envHelper, defaultHelper), "command that runs privileged operations")
 	fs.BoolVar(&s.showVersion, "version", false, "print the version and exit")
+	fs.BoolVar(&s.recorder, "recorder", false, "record Homebridge history (default on with -http, off with stdio)")
+	fs.DurationVar(&s.recordInterval, "record-interval", env.duration(envRecordInterval, 60*time.Second), "interval of host samples and of polling when a live feed is down")
+	fs.IntVar(&s.historyDays, "history-days", env.integer(envHistoryDays, 7), "days of recorded history kept")
 
 	fs.StringVar(&s.uiURL, "ui-url", env.str(envUIURL, defaultUIURL), "the Homebridge UI")
 	passwordFile := fs.String("ui-password-file", env.str(envUIPasswordFile, ""), "read the Homebridge UI password from this file")
@@ -178,11 +188,21 @@ func parseSettings(args []string, getenv func(string) string, stderr io.Writer) 
 	if len(env.errs) > 0 {
 		return nil, errors.Join(env.errs...)
 	}
+	recorderGiven := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "ui-secrets-file" {
+		switch f.Name {
+		case "ui-secrets-file":
 			s.uiSecretsGiven = true
+		case "recorder":
+			recorderGiven = true
 		}
 	})
+	if !recorderGiven {
+		s.recorder = env.boolean(envRecorder, s.http)
+		if len(env.errs) > 0 {
+			return nil, errors.Join(env.errs...)
+		}
+	}
 	if getenv(envUISecretsFile) != "" {
 		s.uiSecretsGiven = true
 	}
@@ -222,6 +242,12 @@ func (s *settings) validate() error {
 	}
 	if s.uiTimeout <= 0 {
 		return errors.New("-ui-timeout must be positive")
+	}
+	if s.recordInterval < 10*time.Second || s.recordInterval > time.Hour {
+		return fmt.Errorf("-record-interval %s: give a duration from 10s to 1h", s.recordInterval)
+	}
+	if s.historyDays < 1 || s.historyDays > 365 {
+		return fmt.Errorf("-history-days %d: give a number of days from 1 to 365", s.historyDays)
 	}
 	if !filepath.IsAbs(s.dataDir) {
 		return fmt.Errorf("-data-dir %q: give an absolute path", s.dataDir)

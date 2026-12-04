@@ -38,7 +38,7 @@ Everything [security.md](security.md) requires before any write tool exists.
 - `update_config`, `patch_config`, `restore_config`, `set_plugin_enabled`, `configure_child_bridge`, `restart_homebridge`, child bridge restart, stop and start, cached accessory removal and reset, `create_backup`. (`restore_backup` moved to phase 8: it is a job.)
 - `list_changes`, `get_change`, `undo_last_change`, `undo_change`.
 
-## 6. Recorder
+## 6. Recorder (done)
 
 - Minimal socket.io client (Engine.IO v4 over long-polling, standard library only), tested against a fake server; the job runner in phase 8 reuses it.
 - The recorder and its day files, its own copy of log warnings and errors; live resource subscriptions.

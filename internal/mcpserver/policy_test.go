@@ -138,7 +138,7 @@ func TestScopeFiltersTools(t *testing.T) {
 
 func TestBuiltToolsFollowScope(t *testing.T) {
 	// Every tool built so far is read-only, so a read session sees them all.
-	const builtTools = 24
+	const builtTools = 25
 	read := Options{Principal: auth.Principal{Name: "r", Scope: auth.ScopeRead}}
 	serverT, clientT := mcp.NewInMemoryTransports()
 	ctx := context.Background()
@@ -166,8 +166,8 @@ func TestBuiltToolsFollowScope(t *testing.T) {
 		t.Errorf("control session tools = %v, want %d", got, builtTools+2)
 	}
 	admin := connectAs(t, &fakeHomebridge{}, auth.Principal{Name: "a", Scope: auth.ScopeAdmin}, nil)
-	if got := toolNames(t, admin); len(got) != builtTools+17 {
-		t.Errorf("admin session tools = %v, want %d", got, builtTools+17)
+	if got := toolNames(t, admin); len(got) != builtTools+18 {
+		t.Errorf("admin session tools = %v, want %d", got, builtTools+18)
 	}
 }
 

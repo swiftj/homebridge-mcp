@@ -23,6 +23,7 @@ import (
 	"github.com/swiftj/homebridge-mcp/internal/changes"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
+	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/uitoken"
 )
 
@@ -54,6 +55,21 @@ func serve(s *settings, stderr io.Writer) error {
 	}
 	reserved := reservedPorts(s)
 
+	var (
+		live        *mcpserver.LiveHub
+		historyData recorder.Scanner
+	)
+	if s.recorder {
+		live = mcpserver.NewLiveHub(log)
+		store, stopRecorder, err := startRecorder(ctx, s, ui, live, log)
+		if err != nil {
+			return err
+		}
+		// Let the recorder write its stop record before the process exits.
+		defer stopRecorder()
+		historyData = store
+	}
+
 	options := func(p auth.Principal) mcpserver.Options {
 		return mcpserver.Options{
 			Principal:     p,
@@ -64,6 +80,9 @@ func serve(s *settings, stderr io.Writer) error {
 			Logger:        log,
 			Changes:       history,
 			ReservedPorts: reserved,
+			History:       historyData,
+			HistoryDays:   s.historyDays,
+			Live:          live,
 		}
 	}
 

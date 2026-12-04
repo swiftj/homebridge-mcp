@@ -3,6 +3,7 @@ package recorder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -61,8 +62,10 @@ const (
 
 // Config is what Run needs.
 type Config struct {
+	// Store is required.
 	Store *Store
-	Dial  Dialer
+	// Dial connects to the socket.io feeds; nil means poll only.
+	Dial Dialer
 	// Source polls; required.
 	Source Source
 	// Interval of host samples and of polling fallback; default 60s.
@@ -91,29 +94,39 @@ type Config struct {
 //     EventSnapshot, the Homebridge status and every child bridge's status.
 //   - Feeds, each in its own goroutine, each reconnecting with backoff
 //     (1 s doubling to 1 min) and falling back to polling at Interval while
-//     disconnected (EventFeed records each switch):
+//     disconnected (EventFeed records each switch, the first mode
+//     included; a feed counts as push once subscribed, the accessories
+//     feed once its first "accessories-data" arrives):
 //   - "/accessories": emit "get-accessories"; each "accessories-data"
 //     event carries changed services; record values that changed
 //     (compared with the latest value kept in memory) and
-//     EventUnreachable/EventReachable transitions;
-//     "accessory-control-failure" becomes EventControlFailure.
+//     EventUnreachable/EventReachable transitions (on EventReachable all
+//     its values are recorded again); "accessory-control-failure" becomes
+//     EventControlFailure; "accessories-reload-required" asks again. The
+//     first push after connecting is the full list. If none arrives within
+//     30 s (Homebridge not in insecure mode) the feed polls, retrying the
+//     socket after 1 min.
 //   - "/status": emit "monitor-server-status"; each "homebridge-status"
 //     event whose status differs from the last becomes
 //     EventHomebridgeStatus.
 //   - "/child-bridges": emit "monitor-child-bridge-status"; each
 //     "child-bridge-status-update" whose status, pid or manuallyStopped
 //     differs from the last for that bridge becomes EventChildBridge.
-//     Polling compares GET child-bridges the same way.
+//     After subscribing, the ack event "get-homebridge-child-bridge-status"
+//     resynchronises. Polling compares GET child-bridges the same way.
 //   - "/log": emit "tail-log" with {"cols": 200, "rows": 50}; "stdout"
 //     chunks are split into lines (stripping colour, joining partial
 //     lines), parsed with hblog, masked, and warning and error lines are
-//     stored as KindLog. Polling reads LogTail and stores lines not seen
-//     before (by text and time). The first chunk after connecting is the
-//     file's tail and its lines may already be stored: skip lines equal to
-//     ones stored in the last hour.
+//     stored as KindLog, with the line's own time (receipt time when it
+//     has none). Polling reads the last 64 KiB with LogTail. The tail sent
+//     after connecting, and every poll, may repeat stored lines: until a
+//     line newer than the newest stored one appears, lines older than it,
+//     or equal in time and text to a recently stored one, are skipped (the
+//     first time, stored lines are read back over the span the text
+//     covers).
 //   - Hourly: every latest value again (so a query never looks back
 //     further than an hour) and an EventSnapshot.
-//   - Every Interval: host samples (cpuLoad and memory from SystemMetric
+//   - At start and every Interval: host samples (cpuLoad and memory from SystemMetric
 //     "cpu" and "ram", disk from StoragePath, log size from LogPath,
 //     cpuTemp when the cpu metric reports it), and Store.Prune at the
 //     first sample after UTC midnight.
@@ -122,5 +135,10 @@ type Config struct {
 //   - Memory: only the latest value per characteristic and per bridge.
 //   - Store errors are logged, never fatal.
 func Run(ctx context.Context, cfg Config) error {
-	panic("recorder.Run: not implemented")
+	if cfg.Store == nil {
+		return errors.New("recorder: Config.Store is required")
+	}
+	opts := defaultRunOptions()
+	opts.store = cfg.Store
+	return run(ctx, cfg, opts)
 }
