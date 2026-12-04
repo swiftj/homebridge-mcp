@@ -66,6 +66,12 @@ func jobsNPM() *fakeNPM {
 
 func connectJobs(t *testing.T, hb *fakeHomebridge, answer string) *jobsSession {
 	t.Helper()
+	return connectJobsWith(t, hb, answer, nil)
+}
+
+// connectJobsWith is connectJobs with options changed by set.
+func connectJobsWith(t *testing.T, hb *fakeHomebridge, answer string, set func(*Options)) *jobsSession {
+	t.Helper()
 	runner, err := jobs.Open(t.TempDir(), jobs.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +85,7 @@ func connectJobs(t *testing.T, hb *fakeHomebridge, answer string) *jobsSession {
 			return answer
 		}
 	}
-	s := New("test", hb, Options{
+	opts := Options{
 		Principal:      auth.Principal{Name: "admin-token", Scope: auth.ScopeAdmin},
 		Elicitation:    true,
 		Changes:        js.history,
@@ -89,8 +95,12 @@ func connectJobs(t *testing.T, hb *fakeHomebridge, answer string) *jobsSession {
 		Settle:         60 * time.Millisecond,
 		HealthPoll:     10 * time.Millisecond,
 		JobWait:        5 * time.Second,
-	})
-	js.cs = connectPolicy(t, s, elicit)
+		UpTimeout:      300 * time.Millisecond,
+	}
+	if set != nil {
+		set(&opts)
+	}
+	js.cs = connectPolicy(t, New("test", hb, opts), elicit)
 	return js
 }
 
@@ -365,7 +375,7 @@ func TestCheckUpgrade(t *testing.T) {
 	if len(out.Plugins) != 1 || out.Plugins[0].Name != "homebridge-hue" || len(out.Checks) != 1 || out.Checks[0].Check != "homebridge-hue" {
 		t.Errorf("all = %+v", out)
 	}
-	if res := call(t, js.cs, "check_upgrade", map[string]any{"target": "node"}); !res.IsError || !strings.Contains(text(res), "not built yet") {
+	if res := call(t, js.cs, "check_upgrade", map[string]any{"target": "node"}); !res.IsError || !strings.Contains(text(res), "Node.js cannot be changed here") {
 		t.Errorf("node = %s", text(res))
 	}
 	if ops := hb.writeOps(); len(ops) != 0 {

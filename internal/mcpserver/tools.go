@@ -19,4 +19,5 @@ func registerHomebridgeTools(r *registry, hb Homebridge) {
 	registerSceneTools(r, hb)
 	registerUpgradeCheckTools(r, hb)
 	registerJobTools(r, hb)
+	registerUpgradeTools(r, hb)
 }

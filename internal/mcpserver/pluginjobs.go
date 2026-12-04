@@ -38,6 +38,7 @@ const (
 func (r *registry) settle() time.Duration     { return orDefault(r.opts.Settle, defaultSettle) }
 func (r *registry) healthPoll() time.Duration { return orDefault(r.opts.HealthPoll, defaultHealthPoll) }
 func (r *registry) jobWait() time.Duration    { return orDefault(r.opts.JobWait, defaultJobWait) }
+func (r *registry) upTimeout() time.Duration  { return orDefault(r.opts.UpTimeout, restoreUpTimeout) }
 
 func orDefault(d, def time.Duration) time.Duration {
 	if d > 0 {
@@ -495,7 +496,7 @@ func (r *registry) restoreJob(hb Homebridge, backupID, label string) jobs.Func {
 		}
 		r.recordChange("restore_backup", changes.Entry{Summary: "Restarted Homebridge after restoring " + label, Kind: changes.KindRestart, JobID: run.ID(),
 			Details: map[string]any{"restartingUI": true}}, nil)
-		if err := waitUp(ctx, hb, restoreUpTimeout, r.healthPoll()); err != nil {
+		if err := waitUp(ctx, hb, r.upTimeout(), r.healthPoll()); err != nil {
 			return fmt.Errorf("restored, but %w%s", err, safetyHint(safety))
 		}
 		run.SetNote("Restored and Homebridge is up." + safetyHint(safety))

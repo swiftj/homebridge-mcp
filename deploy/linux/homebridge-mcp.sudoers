@@ -1,0 +1,8 @@
+# /etc/sudoers.d/homebridge-mcp
+# Install with: install -o root -g root -m 0440 homebridge-mcp.sudoers /etc/sudoers.d/homebridge-mcp
+# then check with: visudo -cf /etc/sudoers.d/homebridge-mcp
+#
+# The one privileged entry point: the server's own helper subcommand, which
+# re-validates every argument and runs a fixed command per operation. The
+# binary must be root-owned and not writable by homebridge-mcp.
+homebridge-mcp ALL=(root) NOPASSWD: /usr/local/bin/homebridge-mcp helper *

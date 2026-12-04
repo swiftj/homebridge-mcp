@@ -47,6 +47,8 @@ type Homebridge interface {
 	PluginOperation(ctx context.Context, op, name, version string, out io.Writer) error
 	RestoreBackup(ctx context.Context, backupID string, out io.Writer) error
 	RestartAfterRestore(ctx context.Context) error
+	HomebridgeUpdate(ctx context.Context, version string, out io.Writer) error
+	NodeJS(ctx context.Context) (hbui.NodeJSInfo, error)
 }
 
 var _ Homebridge = (*hbui.Client)(nil)

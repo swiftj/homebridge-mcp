@@ -56,11 +56,11 @@ Everything [security.md](security.md) requires before any write tool exists.
 - `install_plugin`, `update_plugin`, `uninstall_plugin` through the Homebridge UI, with the host fallback.
 - `restore_backup`, as a job: stage the backup, run the restore, follow it to the restart.
 
-## 9. Homebridge and Node.js
+## 9. Homebridge and Node.js (built; real-host verification open)
 
-- Privileged helper and its sudoers rule; deployment files (systemd unit, launchd plist).
+- Privileged helper operations (`apt-install-homebridge`, `apt-snapshot`, `apt-restore`, `update-node`, `rebuild`, `service-restart`) and the sudoers rule; deployment files in `deploy/` (systemd unit, settings example, sudoers, launchd plist).
 - `update_homebridge`, `get_node_status`, `upgrade_node`, `rebuild_plugins`; `check_upgrade` for Homebridge and Node.js.
-- Verified on the target Ubuntu host before release: paths, commands and rollback.
+- Still to do before release, on the target Ubuntu host with the apt package: confirm `dpkg-query` output and package version format, `apt-get install homebridge=<version>` up and down (with `--allow-downgrades`, and the package's own restart in postinst), a full snapshot and restore of `/opt/homebridge` (size, time, ownership, Node.js running afterwards), that a held package stays held, `npm rebuild` in `/var/lib/homebridge` with the new Node.js, the sudoers rule from inside the systemd unit (sudo works with the unit's protections), and that `/var/backups/homebridge-mcp` survives Ubuntu's cleanup. On an hb-service host: where `hb-service` lives and who owns it, `update-node` with the helper's `PATH` and `HOME`, and `rebuild --all`. On macOS: the launchd label and `launchctl kickstart`.
 
 ## 10. Watchdog and insight
 

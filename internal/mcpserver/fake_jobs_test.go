@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/npm"
 )
 
@@ -100,4 +101,25 @@ func (f *fakeFallback) Uninstall(_ context.Context, name string, out io.Writer) 
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "uninstall "+name)
 	return nil
+}
+
+func (f *fakeHomebridge) HomebridgeUpdate(_ context.Context, version string, out io.Writer) error {
+	if err := f.op("HomebridgeUpdate", version); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "npm install homebridge@%s\n", version)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.metrics == nil {
+		f.metrics = map[hbui.SystemMetric]string{}
+	}
+	f.metrics[hbui.MetricHomebridgeVersion] = `{"installedVersion":"` + version + `"}`
+	return nil
+}
+
+func (f *fakeHomebridge) NodeJS(context.Context) (hbui.NodeJSInfo, error) {
+	f.record("NodeJS")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nodeJS, nil
 }

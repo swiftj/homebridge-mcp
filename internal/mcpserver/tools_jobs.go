@@ -208,18 +208,21 @@ type checkUpgradeInput struct {
 }
 
 type checkUpgradeOutput struct {
-	Verdict             string            `json:"verdict"`
-	Checks              []preflightCheck  `json:"checks"`
-	IncompatiblePlugins []string          `json:"incompatiblePlugins"`
-	BreakingChanges     string            `json:"breakingChanges,omitempty"`
-	Advisories          any               `json:"advisories"`
-	Plugins             []preflightResult `json:"plugins,omitempty"`
+	Verdict             string               `json:"verdict"`
+	Checks              []preflightCheck     `json:"checks"`
+	IncompatiblePlugins []incompatiblePlugin `json:"incompatiblePlugins"`
+	BreakingChanges     string               `json:"breakingChanges,omitempty"`
+	Advisories          any                  `json:"advisories"`
+	Plugins             []preflightResult    `json:"plugins,omitempty"`
+	// Upgrade is the whole preflight of a Homebridge or Node.js change.
+	Upgrade *upgradePreflight `json:"upgrade,omitempty"`
 }
 
 var checkUpgradeSchema = objectSchema(map[string]any{
 	"verdict":             preflightSchema["properties"].(map[string]any)["verdict"],
 	"checks":              preflightSchema["properties"].(map[string]any)["checks"],
-	"incompatiblePlugins": map[string]any{"type": []any{"array", "null"}, "items": stringSchema},
+	"incompatiblePlugins": incompatiblePluginsSchema,
+	"upgrade":             upgradePreflightSchema,
 	"breakingChanges":     stringSchema,
 	"advisories":          preflightSchema["properties"].(map[string]any)["advisories"],
 	"plugins":             map[string]any{"type": []any{"array", "null"}, "items": preflightSchema},
@@ -261,7 +264,11 @@ func registerUpgradeCheckTools(r *registry, hb Homebridge) {
 		Name:  "check_upgrade",
 		Title: "Check an upgrade",
 		Description: "Run the preflight of a software change on its own, for planning; nothing changes. " +
-			"target plugin (the only target built so far) with name, a plugin name or \"all\" for every installed plugin with an update, and version (default latest). " +
+			"target plugin with name, a plugin name or \"all\" for every installed plugin with an update, and version (default latest); " +
+			"target homebridge with version (on the apt install a homebridge package version, else a Homebridge version; default the newest); " +
+			"target node with version (lts, a major such as 24, or an exact version; default lts). " +
+			"For homebridge and node, every installed plugin's engines are checked against the target versions (incompatiblePlugins, with the newest compatible version), " +
+			"and upgrade holds the whole preflight: the method, versions, the apt package change and how it would roll back, and on the apt install which packages bring which Node.js. " +
 			"Checks the target version's engines against the running Node.js and Homebridge, native code, breaking changes in the changelog, known vulnerabilities, " +
 			"trust and free disk space, and returns a verdict: ok, warn (go ahead, with the reasons) or block (install_plugin and update_plugin refuse it without force). " +
 			"For \"all\", plugins holds each plugin's preflight and checks one line per plugin.",
@@ -276,7 +283,12 @@ func registerUpgradeCheckTools(r *registry, hb Homebridge) {
 		switch in.Target {
 		case "plugin":
 		case "homebridge", "node":
-			return nil, checkUpgradeOutput{}, fmt.Errorf("target %s is not built yet; only the plugin target is (Homebridge and Node.js come in a later phase)", in.Target)
+			out, err := r.checkHostUpgrade(ctx, hb, in.Target, in.Version)
+			if err != nil {
+				return nil, checkUpgradeOutput{}, err
+			}
+			res, err := untrustedJSON("npm", out)
+			return res, out, err
 		default:
 			return nil, checkUpgradeOutput{}, errors.New(`target must be "plugin", "homebridge" or "node"`)
 		}
@@ -306,7 +318,7 @@ func registerUpgradeCheckTools(r *registry, hb Homebridge) {
 		if err != nil {
 			return nil, checkUpgradeOutput{}, err
 		}
-		out := checkUpgradeOutput{Verdict: p.Verdict, Checks: p.Checks, BreakingChanges: p.BreakingChanges, Advisories: p.Advisories, IncompatiblePlugins: []string{}}
+		out := checkUpgradeOutput{Verdict: p.Verdict, Checks: p.Checks, BreakingChanges: p.BreakingChanges, Advisories: p.Advisories, IncompatiblePlugins: []incompatiblePlugin{}}
 		res, err := untrustedJSON("npm:"+in.Name, out)
 		return res, out, err
 	}))
@@ -318,7 +330,7 @@ func checkAllPlugins(ctx context.Context, hb Homebridge, src NPMSource) (checkUp
 	if err != nil {
 		return checkUpgradeOutput{}, err
 	}
-	out := checkUpgradeOutput{Verdict: verdictOK, Checks: []preflightCheck{}, IncompatiblePlugins: []string{}, Advisories: []any{}, Plugins: []preflightResult{}}
+	out := checkUpgradeOutput{Verdict: verdictOK, Checks: []preflightCheck{}, IncompatiblePlugins: []incompatiblePlugin{}, Advisories: []any{}, Plugins: []preflightResult{}}
 	for _, m := range plugins {
 		name := pluginNameOf(m)
 		if name == "" || !pluginBool(m, "updateAvailable") || slices.Contains(reservedPackages, name) {
@@ -338,7 +350,7 @@ func checkAllPlugins(ctx context.Context, hb Homebridge, src NPMSource) (checkUp
 		out.Checks = append(out.Checks, preflightCheck{Check: name, Status: p.Verdict, Detail: detail})
 		for _, c := range p.Checks {
 			if strings.HasPrefix(c.Check, "engines.") && c.Status == verdictBlock {
-				out.IncompatiblePlugins = append(out.IncompatiblePlugins, name)
+				out.IncompatiblePlugins = append(out.IncompatiblePlugins, incompatiblePlugin{Name: name, Installed: deref(p.From), Requires: c.Detail})
 				break
 			}
 		}
@@ -561,7 +573,7 @@ func registerRestoreTool(r *registry, hb Homebridge) {
 			"then the backup's files are put back, its plugins reinstalled, and the whole Homebridge service restarts."); err != nil {
 			return nil, jobResult{}, err
 		}
-		j, err := r.opts.Jobs.Start(jobs.Spec{ //nolint:contextcheck // the job belongs to the server and outlives the call //nolint:contextcheck // the job belongs to the server and outlives the call
+		j, err := r.opts.Jobs.Start(jobs.Spec{ //nolint:contextcheck // the job belongs to the server and outlives the call
 			Kind: jobs.KindBackupRestore, Args: map[string]any{"backupId": id, "name": id},
 			By: r.opts.Principal.Name, Exclusive: true,
 		}, r.restoreJob(hb, id, label))

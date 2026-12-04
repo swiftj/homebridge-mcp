@@ -84,6 +84,7 @@ type fakeHomebridge struct {
 	// HomebridgeStatus.
 	pluginOp   func(op, name, version string, out io.Writer) error
 	statusFunc func() map[string]any
+	nodeJS     hbui.NodeJSInfo
 
 	mu    sync.Mutex
 	calls map[string]int
@@ -114,6 +115,8 @@ func (f *fakeHomebridge) HomebridgeStatus(context.Context) (map[string]any, erro
 
 func (f *fakeHomebridge) ServerInformation(context.Context) (map[string]any, error) {
 	f.record("ServerInformation")
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.serverInfo, f.serverErr
 }
 

@@ -1,0 +1,27 @@
+# /etc/systemd/system/homebridge-mcp.service
+#
+# homebridge-mcp as its own service, independent of homebridge.service, so
+# restarting or upgrading Homebridge never stops it. See
+# docs/configuration.md#deployment.
+[Unit]
+Description=homebridge-mcp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=homebridge-mcp
+Group=homebridge-mcp
+EnvironmentFile=/etc/default/homebridge-mcp
+ExecStart=/usr/local/bin/homebridge-mcp -http
+Restart=always
+RestartSec=3
+# The privileged helper runs through sudo inside this unit's namespaces, so
+# only protections that leave it able to work are set: NoNewPrivileges,
+# ProtectSystem, ProtectHome and the seccomp-based settings would stop
+# sudo, apt or hb-service.
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

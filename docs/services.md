@@ -82,7 +82,8 @@ Every software change (plugin install or update, Homebridge update, Node.js upgr
 - **Native modules.** Whether the plugin or any of its dependencies builds native code, which must be rebuilt after a Node.js major version change.
 - **Breaking changes.** The changelog between the installed and target versions, searched for breaking-change markers, quoted as untrusted data.
 - **Advisories.** Known vulnerabilities in the target version (see plugin trust).
-- **Space.** Free disk space on the storage path.
+- **Space.** Free disk space on the storage path, and for an apt change in `/var/backups` for the snapshot of `/opt/homebridge` (block under 600 MiB, warn under 2 GiB).
+- **Homebridge and Node.js changes** also check: the version changes (a major change or a move back warns), the target Homebridge's own `engines.node` against the target Node.js, Homebridge's changelog and advisories, the support dates of the target Node.js line (end of life or a non-LTS line warns), and for `hb-service` the 22.12.0 floor it installs above (a lower target blocks; a running version below it warns that there is no automatic rollback). An incompatible plugin blocks, with the newest version of it that supports the targets.
 
 The preflight returns a verdict: `ok`, `warn` (proceed, with the reasons) or `block` (refused unless `force: true`, which is itself recorded).
 
@@ -94,20 +95,27 @@ The preflight returns a verdict: `ok`, `warn` (proceed, with the reasons) or `bl
 | Homebridge update | apt package | Upgrade the `homebridge` apt package through the privileged helper; it bundles Homebridge, the Homebridge UI and Node.js together |
 | Homebridge update | other | Homebridge UI job (`homebridge-update`) |
 | Node.js | apt package | Node.js is bundled in `/opt/homebridge` and replaced by every apt upgrade, so it cannot be changed on its own. `upgrade_node` reports which `homebridge` package version brings which Node.js version and upgrades the package. |
-| Node.js | hb-service with Node in `/usr`, `/usr/local` or `/opt/homebridge` (Linux), `/usr/local` (macOS) | `hb-service update-node <version>` through the privileged helper |
+| Node.js | hb-service with Node in `/usr`, `/usr/local` or `/opt/homebridge` (Linux), `/usr/local` (macOS) | `hb-service update-node <version>` through the privileged helper (22.12.0 or later; it rebuilds native modules and restarts Homebridge itself) |
+| Node.js | Docker, Synology | Not supported: Node.js comes with the image or Synology's package; reported with the reason |
 | Node.js | anything else | Not supported; reported with the reason |
+
+The install type comes from the Homebridge UI: its server information says when Homebridge runs from the apt package, in Docker or in the Synology package, and `GET /api/status/nodejs` gives the Node.js directory. The apt changes, `update-node` and rebuilds need the privileged helper and a Homebridge UI on this machine; without them those methods are reported unsupported. Which apt package brings which Homebridge, Homebridge UI and Node.js versions is read from the release notes of the apt package's GitHub releases; Node.js releases and support dates from nodejs.org and the Node.js release schedule (cached 15 minutes).
+
+On the apt install a change runs: instance backup, snapshot of `/opt/homebridge`, `apt-install-homebridge <version>`, a native module rebuild when the Node.js major version changes, `service-restart` (the Homebridge UI restarts too, so the job keeps polling until it answers again), then the health watch.
 
 `hb-service update-node` checks no plugin compatibility and keeps no way back; the preflight and rollback here supply both.
 
 **Rollback points:**
 
 - **Plugins and Homebridge (non-apt):** the previous version is reinstalled.
-- **Node.js (non-apt):** the previous Node.js version is reinstalled with `hb-service update-node <previous>`, followed by a native module rebuild.
-- **apt package:** before upgrading, the server archives `/opt/homebridge` and records the package version. Rollback reinstalls the previous version from the apt repository when it is still offered there; otherwise it restores the archive and puts the package on hold, and says so. This is the path to verify most carefully on the target host.
+- **Node.js (non-apt):** the previous Node.js version is reinstalled with `hb-service update-node <previous>`, which rebuilds native modules itself. When the previous version is below 22.12.0 there is no automatic rollback; the preflight warns.
+- **apt package:** before upgrading, the server archives `/opt/homebridge` (`apt-snapshot`, keeping the newest two) and records the package version. Rollback reinstalls the previous version from the apt repository when it is still offered there (falling back to the snapshot if that fails); otherwise it restores the snapshot and puts the package on hold, and says so: the next `update_homebridge` unholds it. A failed package install rolls back the same way. This is the path to verify most carefully on the target host.
+
+Homebridge and Node.js health also requires Homebridge to report the target versions after the change; only the child bridges that were running before the change are watched.
 
 **Execution and rollback:**
 
-1. Record the current versions and take a config backup.
+1. Record the current versions and take a backup (an instance backup for Homebridge and Node.js changes).
 2. Perform the change as a job.
 3. Restart what is needed (the child bridge for a plugin that runs in one, otherwise Homebridge).
 4. Watch health for a settling period (2 minutes by default): Homebridge must reach `up`, affected child bridges must not crash-loop, and the plugin must not log errors at startup above its previous rate.

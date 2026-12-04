@@ -375,11 +375,11 @@ Result: `{jobId, kind, action, name, status, by, startedAt, finishedAt, error, o
 
 | Tool | Scope | Hints | Status |
 |---|---|---|---|
-| `check_upgrade` | read | read · open world | built (plugin target) |
-| `update_homebridge` | admin | write · destructive · open world | planned |
-| `get_node_status` | read | read · open world | planned |
-| `upgrade_node` | admin | write · destructive · open world | planned |
-| `rebuild_plugins` | admin | write · destructive | planned |
+| `check_upgrade` | read | read · open world | built |
+| `update_homebridge` | admin | write · destructive · open world | built |
+| `get_node_status` | read | read · open world | built |
+| `upgrade_node` | admin | write · destructive · open world | built |
+| `rebuild_plugins` | admin | write · destructive | built |
 | `get_job` | read | read | built |
 | `list_jobs` | read | read | built |
 
@@ -389,13 +389,13 @@ Result: `{jobId, kind, action, name, status, by, startedAt, finishedAt, error, o
 |---|---|---|
 | `target` | enum, required | `plugin`, `homebridge` or `node` |
 | `name` | plugin name | Required for `plugin`; `all` checks every plugin with an update |
-| `version` | string | Default: latest (plugin, Homebridge) or latest LTS (Node.js) |
+| `version` | string | Default: latest (plugin, Homebridge) or latest LTS (Node.js). On the apt install, a `homebridge` target takes a package version; a `node` target takes `lts`, a major (`24`), a minor or an exact version |
 
-Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `detail`), `incompatiblePlugins[]` (Node.js and Homebridge targets), `breakingChanges` (untrusted text), `advisories[]`. For a plugin that is not installed the preflight is that of an install. With `name: "all"`, `plugins[]` holds each plugin's preflight, `checks[]` has one line per plugin, and `verdict` is the worst of them. Only the `plugin` target is built; `homebridge` and `node` come with phase 9.
+Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `detail`), `incompatiblePlugins[]` (Node.js and Homebridge targets), `breakingChanges` (untrusted text), `advisories[]`. For a plugin that is not installed the preflight is that of an install. With `name: "all"`, `plugins[]` holds each plugin's preflight, `checks[]` has one line per plugin, and `verdict` is the worst of them. For `homebridge` and `node`, `upgrade` holds the whole preflight: `method` (`apt`, `ui` or `hb-service`), `homebridgeFrom`/`To`, `nodeFrom`/`To`, `package` (the apt change: `from`, `to`, what it brings, and how it would roll back), `rebuild`, and on the apt install `aptReleases[]` (which package versions bring which Node.js, Homebridge and Homebridge UI versions). `incompatiblePlugins[]` has `name`, `installed`, `requires` and `newestCompatible`. A target that cannot be changed on this host is an error with the reason.
 
-**`update_homebridge`**: update Homebridge itself. Inputs `version`, `wait`, `dryRun`, `force`, `autoRollback`. A job like the plugin tools.
+**`update_homebridge`**: update (or move back) Homebridge itself. Inputs `version`, `wait`, `dryRun`, `force`, `autoRollback`. A job like the plugin tools, of kind `homebridge_update`. On the apt install `version` is a `homebridge` package version (default the newest), and the package brings its own Homebridge UI and Node.js; elsewhere it is a Homebridge version or dist-tag (default latest), installed by the Homebridge UI. An instance backup is taken first; Homebridge restarts afterwards. Registered when npm or the apt release data is available.
 
-**`get_node_status`**: the Node.js version Homebridge runs on, how it was installed, the latest version of the current major line and the latest LTS, end-of-life dates, and whether an upgrade path is supported on this host. No inputs.
+**`get_node_status`**: the Node.js version Homebridge runs on, how it was installed, the latest version of the current major line and the latest LTS, end-of-life dates, and whether an upgrade path is supported on this host. No inputs. Structured: `install` (`kind`: `apt`, `hb-service`, `docker`, `synology` or `other`; `nodeVersion`, `nodePath`, `homebridgeVersion`, `aptPackageVersion`; `homebridgeMethod`/`nodeMethod`, or the `…UnsupportedReason`), `current`, `line` and `latestLTSLine` (`major`, `codename`, `status`: `current`, `active-lts`, `maintenance-lts` or `end-of-life`, and the dates), `latestInMajor`, `updateInMajor`, `latestLTS`, `npmVersion`, `architecture`, `apt` (installed and newest package and what it brings), `notes[]`, `recommendation`.
 
 **`upgrade_node`**: change the Node.js version Homebridge runs on. The riskiest tool here.
 
@@ -407,9 +407,9 @@ Structured: `verdict` (`ok`, `warn`, `block`), `checks[]` (`check`, `status`, `d
 | `force` | boolean | |
 | `autoRollback` | boolean | Default true |
 
-Sequence: preflight, record the current version, change it (how depends on the install; see [services.md](services.md#upgrade-preflight-and-rollback)), rebuild native modules, restart Homebridge, watch health, roll back on failure. On the official apt package Node.js comes with the `homebridge` package, so `version` must be one that package ships; the dry run lists which package versions bring which Node.js versions.
+A job of kind `node_upgrade`, registered only with host operations (the privileged helper and a Homebridge UI on this machine). `version` is `lts`, a major (`24`), a minor (`24.3`) or an exact version. Sequence: preflight, record the current version, change it (how depends on the install; see [services.md](services.md#upgrade-preflight-and-rollback)), rebuild native modules, restart Homebridge, watch health, roll back on failure. On the official apt package Node.js comes with the `homebridge` package, so `version` must be one that package ships; the dry run lists which package versions bring which Node.js versions.
 
-**`rebuild_plugins`**: rebuild native modules of installed plugins (after a Node.js change made outside this server). Inputs `name` (one plugin; default all), `wait`.
+**`rebuild_plugins`**: rebuild native modules of installed plugins (after a Node.js change made outside this server), then restart Homebridge and wait for it. Inputs `name` (one plugin, apt install only; default all), `wait`. A job of kind `rebuild`; registered only with host operations.
 
 **`get_job`**: any job by `jobId`, in the plugin tools' result shape. **`list_jobs`**: recent jobs, newest first, without output; inputs `limit` (1–100, default 20), `status`. Structured `{jobs[], total}`.
 

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  /Library/LaunchDaemons/com.homebridge-mcp.server.plist (owner root:wheel, mode 0644)
+  Load with: launchctl bootstrap system /Library/LaunchDaemons/com.homebridge-mcp.server.plist
+  The file is world-readable: keep no password in it. Use HOMEBRIDGE_UI_AUTH=helper
+  (with HOMEBRIDGE_UI_SECRETS_FILE naming the Homebridge storage) or a password file.
+  See docs/configuration.md#macos-launchd.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.homebridge-mcp.server</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/homebridge-mcp</string>
+		<string>-http</string>
+	</array>
+	<key>UserName</key>
+	<string>_homebridge-mcp</string>
+	<key>GroupName</key>
+	<string>_homebridge-mcp</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOMEBRIDGE_MCP_DATA_DIR</key>
+		<string>/Library/Application Support/homebridge-mcp</string>
+		<key>HOMEBRIDGE_URL</key>
+		<string>http://127.0.0.1:8581</string>
+		<key>HOMEBRIDGE_UI_AUTH</key>
+		<string>helper</string>
+		<key>HOMEBRIDGE_UI_SECRETS_FILE</key>
+		<string>/Users/CHANGE-ME/.homebridge/.uix-secrets</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/homebridge-mcp.log</string>
+</dict>
+</plist>

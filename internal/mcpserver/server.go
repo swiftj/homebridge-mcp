@@ -82,6 +82,18 @@ type Options struct {
 	// and the longest a tool waits for its job (120 s). Zero means the
 	// default; tests shorten them.
 	Settle, HealthPoll, JobWait time.Duration
+	// UpTimeout bounds the wait for Homebridge to come up after a restore,
+	// a Homebridge or Node.js change, or a rebuild (10 minutes).
+	UpTimeout time.Duration
+	// Node is the Node.js release data and Apt the apt package releases,
+	// for get_node_status and Homebridge and Node.js changes. Nil leaves
+	// out what needs them.
+	Node NodeSource
+	Apt  AptSource
+	// Host runs privileged host operations through the helper. Nil (no
+	// -helper, or the Homebridge UI is on another host) means the changes
+	// that need them report that they are unavailable.
+	Host HostOps
 }
 
 // scope is the session's effective scope.

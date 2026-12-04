@@ -808,3 +808,22 @@ func TestAccessoryKeepsRawFields(t *testing.T) {
 		t.Errorf("Raw = %v, want aid and humanType kept", a.Raw)
 	}
 }
+
+func TestNodeJS(t *testing.T) {
+	_, srv := newFakeUI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/status/nodejs" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, map[string]any{"currentVersion": "v22.11.0", "latestVersion": "v22.12.0", "updateAvailable": true,
+			"installPath": "/opt/homebridge/bin", "npmVersion": "v10.9.0", "architecture": "arm64", "supportsNodeJs24": true})
+	}))
+	c := loginClient(t, srv)
+	info, err := c.NodeJS(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.CurrentVersion != "v22.11.0" || !info.UpdateAvailable || info.InstallPath != "/opt/homebridge/bin" || info.Architecture != "arm64" {
+		t.Errorf("info = %+v", info)
+	}
+}

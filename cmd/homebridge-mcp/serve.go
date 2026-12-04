@@ -13,18 +13,22 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/swiftj/homebridge-mcp/internal/aptpkg"
 	"github.com/swiftj/homebridge-mcp/internal/audit"
 	"github.com/swiftj/homebridge-mcp/internal/auth"
 	"github.com/swiftj/homebridge-mcp/internal/changes"
 	"github.com/swiftj/homebridge-mcp/internal/hbui"
 	"github.com/swiftj/homebridge-mcp/internal/hostnpm"
+	"github.com/swiftj/homebridge-mcp/internal/hostops"
 	"github.com/swiftj/homebridge-mcp/internal/jobs"
 	"github.com/swiftj/homebridge-mcp/internal/mcpserver"
+	"github.com/swiftj/homebridge-mcp/internal/nodedist"
 	"github.com/swiftj/homebridge-mcp/internal/npm"
 	"github.com/swiftj/homebridge-mcp/internal/recorder"
 	"github.com/swiftj/homebridge-mcp/internal/scenes"
@@ -72,6 +76,12 @@ func serve(s *settings, stderr io.Writer) error {
 	if len(s.helper) > 0 {
 		fallback = &hostnpm.Fallback{Helper: s.helper}
 	}
+	// Host operations change the Homebridge on this machine, so they are
+	// only offered when the Homebridge UI is on this machine too.
+	var hostOps mcpserver.HostOps
+	if len(s.helper) > 0 && uiIsLocal(s.uiURL) {
+		hostOps = &hostops.Ops{Helper: s.helper}
+	}
 	reserved := reservedPorts(s)
 
 	var (
@@ -106,6 +116,9 @@ func serve(s *settings, stderr io.Writer) error {
 			Jobs:           jobRunner,
 			NPM:            &npm.Client{},
 			PluginFallback: fallback,
+			Node:           &nodedist.Client{},
+			Apt:            &aptpkg.Client{},
+			Host:           hostOps,
 		}
 	}
 
@@ -242,6 +255,20 @@ func helperMintArgv(s *settings) []string {
 		argv = append(argv, filepath.Dir(s.uiSecretsFile))
 	}
 	return argv
+}
+
+// uiIsLocal reports whether the Homebridge UI URL points at this machine.
+func uiIsLocal(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // reservedPorts are the ports config validation keeps bridges off: the

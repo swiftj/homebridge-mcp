@@ -448,3 +448,29 @@ func TestRestartAfterRestore(t *testing.T) {
 		t.Error("missing route not reported as UnsupportedError")
 	}
 }
+
+func TestHomebridgeUpdate(t *testing.T) {
+	for _, tc := range []struct{ version, want string }{
+		{"2.5.1", `/plugins homebridge-update [{"version":"2.5.1","termCols":120,"termRows":40}]`},
+		{"", `/plugins homebridge-update [{"termCols":120,"termRows":40}]`},
+	} {
+		c, _, sf, _ := opClient(t, nil, succeed)
+		var out bytes.Buffer
+		if err := c.HomebridgeUpdate(opCtx(t), tc.version, &out); err != nil {
+			t.Fatal(err)
+		}
+		if _, emitted := sf.seen(); len(emitted) != 1 || emitted[0] != tc.want {
+			t.Errorf("emitted = %q, want %q", emitted, tc.want)
+		}
+		if out.Len() == 0 {
+			t.Error("no output copied")
+		}
+	}
+	c, _, sf, _ := opClient(t, nil, succeed)
+	if err := c.HomebridgeUpdate(opCtx(t), "1.0; rm -rf /", nil); err == nil {
+		t.Error("bad version accepted")
+	}
+	if _, emitted := sf.seen(); len(emitted) != 0 {
+		t.Errorf("emitted = %q", emitted)
+	}
+}

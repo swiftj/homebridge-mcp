@@ -92,38 +92,21 @@ The server runs as its own service, independent of Homebridge, so that restartin
 
 1. Create a system user: `useradd --system --home /var/lib/homebridge-mcp --create-home --shell /usr/sbin/nologin homebridge-mcp`.
 2. Install the binary as root-owned and not writable by anyone else: `install -o root -g root -m 0755 homebridge-mcp /usr/local/bin/`.
-3. Install the unit `/etc/systemd/system/homebridge-mcp.service`:
+3. Install the unit [deploy/linux/homebridge-mcp.service](../deploy/linux/homebridge-mcp.service) as `/etc/systemd/system/homebridge-mcp.service`.
+4. Put settings in `/etc/default/homebridge-mcp`, mode `0600`, owned by root (systemd reads it before dropping privileges). [deploy/linux/homebridge-mcp.default](../deploy/linux/homebridge-mcp.default) is a starting point; it uses `HOMEBRIDGE_UI_AUTH=helper`, so no Homebridge UI password is stored.
+5. Install the sudoers rule [deploy/linux/homebridge-mcp.sudoers](../deploy/linux/homebridge-mcp.sudoers) as `/etc/sudoers.d/homebridge-mcp`, mode `0440`, and check it with `visudo -cf` ([Privileged operations](#privileged-operations)).
+6. Add a token, then start the service (HTTP mode refuses to start without one): `sudo -u homebridge-mcp homebridge-mcp token add laptop admin`, then `systemctl enable --now homebridge-mcp`. `token list` and `token revoke <name>` manage tokens; a running server picks up changes to the tokens file within a second.
 
-```ini
-[Unit]
-Description=homebridge-mcp
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=homebridge-mcp
-EnvironmentFile=/etc/default/homebridge-mcp
-ExecStart=/usr/local/bin/homebridge-mcp -http
-Restart=always
-RestartSec=3
-PrivateTmp=yes
-ProtectHome=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-
-[Install]
-WantedBy=multi-user.target
-```
-
-4. Put settings in `/etc/default/homebridge-mcp`, mode `0600`, owned by root (systemd reads it before dropping privileges).
-5. Add a token, then start the service (HTTP mode refuses to start without one): `sudo -u homebridge-mcp homebridge-mcp token add laptop admin`, then `systemctl enable --now homebridge-mcp`. `token list` and `token revoke <name>` manage tokens; a running server picks up changes to the tokens file within a second.
-
-The unit deliberately does not depend on `homebridge.service`, so it stays up while Homebridge restarts. It cannot use `NoNewPrivileges` or `ProtectSystem=strict`: both would also bind the privileged helper, which must write to the Homebridge install.
+The unit deliberately does not depend on `homebridge.service`, so it stays up while Homebridge restarts. The helper runs through sudo inside the unit's namespaces, so the unit sets only protections that leave it working (`PrivateTmp`, `ProtectKernelTunables`, `ProtectControlGroups`): `NoNewPrivileges` and the seccomp-based settings would stop sudo, `ProtectSystem` would stop apt and npm writing the install, and `ProtectHome` would hide `/root`, which `hb-service` uses as its home.
 
 ### macOS (launchd)
 
-A LaunchDaemon `/Library/LaunchDaemons/com.homebridge-mcp.server.plist` running `/usr/local/bin/homebridge-mcp -http` as a dedicated user, `KeepAlive` true, with the same settings file and sudoers rule as on Linux.
+1. Create a hidden system user and group `_homebridge-mcp` (with `dscl`, as for any daemon account).
+2. Install the binary: `sudo install -o root -g wheel -m 0755 homebridge-mcp /usr/local/bin/`.
+3. Create the data directory `/Library/Application Support/homebridge-mcp`, owned by `_homebridge-mcp`, mode `0700`.
+4. Install [deploy/macos/com.homebridge-mcp.server.plist](../deploy/macos/com.homebridge-mcp.server.plist) in `/Library/LaunchDaemons` (owner `root:wheel`, mode `0644`), with `HOMEBRIDGE_UI_SECRETS_FILE` pointing at the Homebridge storage of the user hb-service runs as. The plist is world-readable, so it holds no password.
+5. Install [deploy/macos/homebridge-mcp.sudoers](../deploy/macos/homebridge-mcp.sudoers) as `/etc/sudoers.d/homebridge-mcp`, mode `0440`.
+6. Add a token as that user (`sudo -u _homebridge-mcp env HOMEBRIDGE_MCP_DATA_DIR=... homebridge-mcp token add laptop admin`), then `sudo launchctl bootstrap system /Library/LaunchDaemons/com.homebridge-mcp.server.plist`.
 
 ### Clients
 
@@ -148,10 +131,13 @@ The helper re-validates every argument (npm naming rules for plugin names, semve
 |---|---|---|
 | `mint-ui-token [<storage>]` | Reads the Homebridge UI's key and prints one admin service token valid for 5 minutes. `<storage>` defaults to `/var/lib/homebridge`; it must be a known layout (`/var/lib/homebridge` on Linux, `/Users/<user>/.homebridge` on macOS), and neither it nor the key file may be a symbolic link | Homebridge UI access (`-ui-auth helper`) (built) |
 | `npm-install <name> <version>`, `npm-uninstall <name>` | npm as the Homebridge service user, in the Homebridge storage directory. Only the official apt layout on Linux (`/var/lib/homebridge`, `/opt/homebridge/bin/npm`, service user `homebridge`); names must start with `homebridge-` (optionally scoped), versions must be exact | Plugin jobs when the Homebridge UI is unreachable (built) |
-| `apt-upgrade-homebridge <version>` | `apt-get install --only-upgrade homebridge=<version>` after an apt update | `update_homebridge`, `upgrade_node` (apt) |
-| `apt-snapshot`, `apt-restore <snapshot>` | Archive and restore `/opt/homebridge`, hold or unhold the package | apt rollback |
-| `update-node <version>` | `hb-service update-node <version>` | `upgrade_node` (non-apt) |
-| `rebuild [<name>]` | `hb-service rebuild` (as the service user) | `rebuild_plugins`, Node.js changes |
-| `service-restart` | `systemctl restart homebridge.service` (or the launchd equivalent) | Recovery when the Homebridge UI is down |
+| `apt-install-homebridge <version>` | `apt-mark unhold homebridge`, `apt-get update`, then `apt-get install -y --allow-downgrades -o Dpkg::Options::=--force-confold homebridge=<version>` (an exact `MAJOR.MINOR.PATCH`). Only where the homebridge package is installed | `update_homebridge`, `upgrade_node` (apt), apt rollback (built) |
+| `apt-snapshot` | Archives `/opt/homebridge` (files, directories and links with modes, owners and times) as `/var/backups/homebridge-mcp/opt-homebridge-<package version>-<unix seconds>.tar.gz` (root-only directory, mode `0700`), keeping the newest two, and prints the id. Refuses without room for the tree plus 100 MiB | Before every apt change (built) |
+| `apt-restore <id>` | Stops `homebridge.service`, extracts the snapshot beside `/opt/homebridge` (refusing absolute paths, `..`, links, devices), swaps it into place, runs `apt-mark hold homebridge` and starts the service | apt rollback when the previous package cannot be reinstalled (built) |
+| `update-node <version>` | `hb-service update-node <version>` as root (`/usr/bin` or `/usr/local/bin` `hb-service`, root-owned). An exact version, 22.12.0 or later; refused on the apt layout, where Node.js comes with the package | `upgrade_node` (hb-service) (built) |
+| `rebuild [<name>]` | On the apt layout `npm rebuild [<name>]` as `homebridge` in `/var/lib/homebridge` (as `npm-install` runs npm); elsewhere `hb-service rebuild --all` as root (no name) | `rebuild_plugins`, apt Node.js major changes (built) |
+| `service-restart` | `systemctl restart homebridge.service` on Linux, `launchctl kickstart -k system/com.homebridge.server` on macOS | After an apt change; `rebuild_plugins` when the Homebridge UI cannot restart Homebridge (built) |
+
+Every helper command runs without a shell, with a fixed environment and `PATH`, empty stdin, in its own process group, and is killed after 30 minutes. The server offers the host operations (`upgrade_node`, `rebuild_plugins`, and the apt method of `update_homebridge`) only when `-helper` is set and `-ui-url` points at this machine (`localhost` or a loopback address).
 
 Because the binary path in the sudoers rule is root-owned and not writable by the server's user, a compromised server process cannot change what the helper does. Each helper run is written to the audit log with its exit status.

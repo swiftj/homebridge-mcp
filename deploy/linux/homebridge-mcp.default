@@ -1,0 +1,26 @@
+# /etc/default/homebridge-mcp: settings for homebridge-mcp.service.
+# Install mode 0600, owner root: systemd reads it before dropping privileges.
+# Every setting is in docs/configuration.md#settings.
+
+# Listen on the network (the default is 127.0.0.1). Off loopback, serve
+# HTTPS: tokens cross the network.
+#HOMEBRIDGE_MCP_HOST=0.0.0.0
+#HOMEBRIDGE_MCP_PORT=8582
+#HOMEBRIDGE_MCP_TLS_CERT=/etc/homebridge-mcp/tls.crt
+#HOMEBRIDGE_MCP_TLS_KEY=/etc/homebridge-mcp/tls.key
+
+# Homebridge UI access. "helper" mints short-lived Homebridge UI tokens
+# through the privileged helper, so no password is stored here.
+HOMEBRIDGE_URL=http://127.0.0.1:8581
+HOMEBRIDGE_UI_AUTH=helper
+# Or log in as a dedicated Homebridge UI admin user:
+#HOMEBRIDGE_UI_AUTH=password
+#HOMEBRIDGE_USERNAME=homebridge-mcp
+#HOMEBRIDGE_PASSWORD_FILE=/etc/homebridge-mcp/ui-password
+
+# Tokens: add them with "sudo -u homebridge-mcp homebridge-mcp token add <name> <scope>".
+# State, tokens, history and jobs live in the data directory.
+#HOMEBRIDGE_MCP_DATA_DIR=/var/lib/homebridge-mcp
+
+#HOMEBRIDGE_MCP_READ_ONLY=false
+#HOMEBRIDGE_MCP_HISTORY_DAYS=7
