@@ -17,6 +17,19 @@ type Homebridge interface {
 	Accessory(ctx context.Context, uniqueID string) (hbui.Accessory, error)
 	AccessoryLayout(ctx context.Context) ([]hbui.Room, error)
 	LogTail(ctx context.Context, maxBytes int, colour bool) (hbui.LogTail, error)
+
+	ChildBridges(ctx context.Context) ([]map[string]any, error)
+	Pairing(ctx context.Context) (map[string]any, error)
+	CachedAccessories(ctx context.Context) ([]map[string]any, error)
+	Config(ctx context.Context) (json.RawMessage, error)
+	ConfigBackups(ctx context.Context) ([]hbui.ConfigBackup, error)
+	InstanceBackups(ctx context.Context) ([]map[string]any, error)
+	Plugins(ctx context.Context) ([]map[string]any, error)
+	SearchPlugins(ctx context.Context, query string) ([]map[string]any, error)
+	LookupPlugin(ctx context.Context, name string) (map[string]any, error)
+	PluginVersions(ctx context.Context, name string) (map[string]any, error)
+	PluginConfigSchema(ctx context.Context, name string) (json.RawMessage, error)
+	PluginChangelog(ctx context.Context, name string) (string, error)
 }
 
 var _ Homebridge = (*hbui.Client)(nil)

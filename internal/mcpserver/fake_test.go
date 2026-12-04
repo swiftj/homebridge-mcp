@@ -30,6 +30,34 @@ type fakeHomebridge struct {
 	logErr      error
 	logMax      int
 
+	// Phase 3 routes. Each answer is returned as is with its error; the
+	// argument of the last call is kept in lastArg.
+	childBridges    []map[string]any
+	childBridgesErr error
+	pairing         map[string]any
+	pairingErr      error
+	cached          []map[string]any
+	cachedErr       error
+	config          json.RawMessage
+	configErr       error
+	configBackups   []hbui.ConfigBackup
+	configBackupErr error
+	backups         []map[string]any
+	backupsErr      error
+	plugins         []map[string]any
+	pluginsErr      error
+	search          []map[string]any
+	searchErr       error
+	lookup          map[string]any
+	lookupErr       error
+	versions        map[string]any
+	versionsErr     error
+	schema          json.RawMessage
+	schemaErr       error
+	changelog       string
+	changelogErr    error
+	lastArg         string
+
 	mu    sync.Mutex
 	calls map[string]int
 }
@@ -205,4 +233,71 @@ func wantReadOnly(t *testing.T, tool *mcp.Tool, wantOutputSchema bool) {
 	if got := tool.OutputSchema != nil; got != wantOutputSchema {
 		t.Errorf("%s outputSchema present = %v, want %v", tool.Name, got, wantOutputSchema)
 	}
+}
+
+func (f *fakeHomebridge) setArg(name, arg string) {
+	f.record(name)
+	f.mu.Lock()
+	f.lastArg = arg
+	f.mu.Unlock()
+}
+
+func (f *fakeHomebridge) ChildBridges(context.Context) ([]map[string]any, error) {
+	f.record("ChildBridges")
+	return f.childBridges, f.childBridgesErr
+}
+
+func (f *fakeHomebridge) Pairing(context.Context) (map[string]any, error) {
+	f.record("Pairing")
+	return f.pairing, f.pairingErr
+}
+
+func (f *fakeHomebridge) CachedAccessories(context.Context) ([]map[string]any, error) {
+	f.record("CachedAccessories")
+	return f.cached, f.cachedErr
+}
+
+func (f *fakeHomebridge) Config(context.Context) (json.RawMessage, error) {
+	f.record("Config")
+	return f.config, f.configErr
+}
+
+func (f *fakeHomebridge) ConfigBackups(context.Context) ([]hbui.ConfigBackup, error) {
+	f.record("ConfigBackups")
+	return f.configBackups, f.configBackupErr
+}
+
+func (f *fakeHomebridge) InstanceBackups(context.Context) ([]map[string]any, error) {
+	f.record("InstanceBackups")
+	return f.backups, f.backupsErr
+}
+
+func (f *fakeHomebridge) Plugins(context.Context) ([]map[string]any, error) {
+	f.record("Plugins")
+	return f.plugins, f.pluginsErr
+}
+
+func (f *fakeHomebridge) SearchPlugins(_ context.Context, query string) ([]map[string]any, error) {
+	f.setArg("SearchPlugins", query)
+	return f.search, f.searchErr
+}
+
+func (f *fakeHomebridge) LookupPlugin(_ context.Context, name string) (map[string]any, error) {
+	f.setArg("LookupPlugin", name)
+	return f.lookup, f.lookupErr
+}
+
+func (f *fakeHomebridge) PluginVersions(_ context.Context, name string) (map[string]any, error) {
+	f.setArg("PluginVersions", name)
+	return f.versions, f.versionsErr
+}
+
+func (f *fakeHomebridge) PluginConfigSchema(_ context.Context, name string) (json.RawMessage, error) {
+	f.setArg("PluginConfigSchema", name)
+	return f.schema, f.schemaErr
+}
+
+func (f *fakeHomebridge) PluginChangelog(_ context.Context, name string) (string, error) {
+	f.setArg("PluginChangelog", name)
+	return f.changelog, f.changelogErr
 }
